@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Saath</string>
+    <string name="btn_language">Language</string>
+    <string name="btn_setup_contact">Setup Contact</string>
+    <string name="btn_find_contact">Find Contact</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_save">Save</string>
+    <string name="title_main">Saath</string>
+    <string name="msg_listening">Listening...</string>
+    <string name="msg_no_contact">No contact saved. Please set up a contact first.</string>
+    <string name="msg_unknown_command">Unknown command.</string>
+    <string name="accessibility_service_description">Saath accessibility service for WhatsApp navigation.</string>
+</resources>

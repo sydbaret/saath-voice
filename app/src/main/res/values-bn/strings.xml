@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">সাথী</string>
+    <string name="btn_language">ভাষা</string>
+    <string name="btn_setup_contact">যোগাযোগ সেট করুন</string>
+    <string name="btn_find_contact">যোগাযোগ খুঁজুন</string>
+    <string name="btn_stop">থামুন</string>
+    <string name="btn_save">সংরক্ষণ করুন</string>
+    <string name="title_main">সাথী</string>
+    <string name="msg_listening">শুনছি...</string>
+    <string name="msg_no_contact">কোনো যোগাযোগ সংরক্ষিত হয়নি। অনুগ্রহ করে আগে যোগাযোগ সেট করুন।</string>
+    <string name="msg_unknown_command">অজানা কমান্ড।</string>
+</resources>
