@@ -21,6 +21,7 @@
     <string name="hint_spoken_name">Name you say</string>
     <string name="hint_hindi_pron">Hindi pronunciation</string>
     <string name="hint_bengali_pron">Bengali pronunciation</string>
+    <string name="hint_language_variations">Other pronunciations</string>
     <string name="err_exact_name_required">Enter a WhatsApp name.</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_yes">Yes</string>

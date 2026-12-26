@@ -264,7 +264,6 @@ class ContactRepositoryTest {
             val after = repository.loadAll()
             assertSame(before.last(), after.last())
             assertEquals("Changed", after.first().exactName)
-            println("Synthetic size=$size import_ms=${(initialized - begin) / 1_000_000} edit_us=${elapsed / 1_000}")
         }
     }
 }

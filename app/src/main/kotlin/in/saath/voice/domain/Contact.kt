@@ -14,7 +14,7 @@ data class Contact @JvmOverloads constructor(
     val languageVariations: String = ""
 ) {
     // Built on the storage dispatcher for loaded rows. Voice and search use the same terms.
-    val searchTerms = (listOf(exactName, spokenName, hindiPronunciation, bengaliPronunciation) + nicknamesList)
+    val searchTerms = (listOf(exactName, spokenName, hindiPronunciation, bengaliPronunciation, languageVariations) + nicknamesList)
         .map(::normalized).filter(String::isNotEmpty).distinct()
     val relationTerms = relationships.split(',').map(::normalized).filter(String::isNotEmpty).distinct()
 

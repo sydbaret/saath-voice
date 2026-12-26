@@ -19,7 +19,8 @@ class ContactResolver {
         command: InterpretedCommand, contacts: List<Contact>, checkActive: () -> Unit = {}
     ): ResolutionResult {
         val name = Contact.normalized(command.contactName.orEmpty())
-        val relation = VoiceVocabulary.relation(Contact.normalized(command.relationship.orEmpty()))
+        val relationRaw = Contact.normalized(command.relationship.orEmpty())
+        val relation = VoiceVocabulary.relation(relationRaw)
         if (command.isNegated || command.action == CommandType.CANCEL) {
             return ResolutionResult(emptyList(), Resolution.CANCELLED)
         }
@@ -36,7 +37,7 @@ class ContactResolver {
         var partial = false
         val matches = contacts.filter { person ->
             checkActive()
-            val byName = name.isEmpty() || person.searchTerms.any {
+            val byName = name.isEmpty() || (person.searchTerms - (if (person.languageVariations.isEmpty()) emptyList() else listOf(Contact.normalized(person.languageVariations)))).any {
                 val containsName = name.length >= 3 && it.contains(name)
                 if (containsName) partial = true
                 it == name || it == stem || (allowPartial && containsName)

@@ -21,6 +21,7 @@
     <string name="hint_spoken_name">যে নামে ডাকেন</string>
     <string name="hint_hindi_pron">হিন্দিতে উচ্চারণ</string>
     <string name="hint_bengali_pron">বাংলায় উচ্চারণ</string>
+    <string name="hint_language_variations">অন্য উচ্চারণ</string>
     <string name="err_exact_name_required">WhatsApp-এ যে নাম দেখায় তা লিখুন।</string>
     <string name="btn_cancel">বাতিল</string>
     <string name="btn_yes">হ্যাঁ</string>

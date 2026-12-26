@@ -31,8 +31,7 @@ object VoiceVocabulary {
         listOf("buaa", "বুয়া", "বুয়া"),
         listOf("nana", "নানা", "নানা"),
         listOf("nani", "নানী", "নানী"),
-        listOf("baap", "বাবা", "বাবা"),
-        listOf("maa", "মা", "মা")
+        listOf("baap", "বাবা", "বাবা")
     )
     @JvmField val DEFAULT_RELATIONSHIPS = families.flatten().joinToString(",")
     private val canonical = families.flatMap { family -> family.map { normalize(it) to family.first() } }.toMap()

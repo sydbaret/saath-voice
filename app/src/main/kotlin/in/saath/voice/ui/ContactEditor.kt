@@ -164,6 +164,10 @@ private fun ContactForm(
             draft.bengali, { change(draft.copy(bengali = it)) }, Modifier.fillMaxWidth(),
             singleLine = true, enabled = !state.saving, label = { Text(stringResource(R.string.hint_bengali_pron)) }
         )
+        OutlinedTextField(
+            draft.languageVariations, { change(draft.copy(languageVariations = it)) }, Modifier.fillMaxWidth(),
+            singleLine = true, enabled = !state.saving, label = { Text(stringResource(R.string.hint_language_variations)) }
+        )
     }
 }
 

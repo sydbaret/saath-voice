@@ -31,11 +31,12 @@ internal data class ContactDraft(
     val bengali: String = "",
     val relationship: String = "",
     val nicknames: List<String> = emptyList(),
-    val newNickname: String = ""
+    val newNickname: String = "",
+    val languageVariations: String = ""
 ) : Serializable
 
 private fun Contact.draft() = ContactDraft(
-    exactName, spokenName, hindiPronunciation, bengaliPronunciation, relationships, nicknamesList
+    exactName, spokenName, hindiPronunciation, bengaliPronunciation, relationships, nicknamesList, "", languageVariations
 )
 
 internal sealed interface EditorState {
@@ -142,14 +143,19 @@ internal class ContactEditorViewModel(
     }
 
     private fun candidate(draft: ContactDraft) =
-        (original ?: legacy ?: Contact(draft.exactName, id = targetId)).copy(
-            exactName = draft.exactName.trim(),
-            spokenName = draft.spokenName.trim(),
-            hindiPronunciation = draft.hindi.trim(),
-            bengaliPronunciation = draft.bengali.trim(),
-            relationships = draft.relationship.trim(),
-            nicknamesList = draft.nicknames
-        )
+        try {
+            (original ?: legacy ?: Contact(draft.exactName, id = targetId)).copy(
+                exactName = draft.exactName.trim(),
+                spokenName = draft.spokenName.trim(),
+                hindiPronunciation = draft.hindi.trim(),
+                bengaliPronunciation = draft.bengali.trim(),
+                relationships = draft.relationship.trim(),
+                nicknamesList = draft.nicknames,
+                languageVariations = draft.languageVariations
+            )
+        } catch (e: Exception) {
+            throw RuntimeException("candidate failed", e)
+        }
 
     private fun uniqueMatch(alias: String, draft: ContactDraft): Boolean {
         val snapshot = repository.loadAll().filterNot { it.id == targetId } + candidate(draft)
@@ -250,23 +256,24 @@ internal class ContactEditorViewModel(
         val current = state.value as? EditorState.Editing ?: return
         if (current.saving || current.stale || current.recording || current.speech is NicknameSpeech.Review) return
         if (current.replacementConfirmed == false) return
-        if (current.draft.exactName.isBlank()) return edit { copy(error = R.string.err_exact_name_required) }
-        mutableState.value = current.copy(saving = true, error = null)
+        if (current.draft.exactName.isBlank()) {
+            mutableState.value = current.copy(error = R.string.err_exact_name_required, saving = false)
+            return
+        }
+        val editing = current.copy(saving = true, error = null)
+        mutableState.value = editing
         viewModelScope.launch {
             try {
-                val draft = current.draft
+                val draft = editing.draft
                 val contact = candidate(if (draft.newNickname.isBlank()) draft else withNickname(draft, draft.newNickname))
-                saved["draft"] = contact.draft()
-                saved["committing"] = true
                 repository.saveEdit(original, contact, repairKey) { proposed ->
-                    // Validate against the updated directory under the same lock as the write.
                     val taught = contact.nicknamesList + contact.relationTerms +
-                        listOf(contact.spokenName, contact.hindiPronunciation, contact.bengaliPronunciation)
+                        listOf(contact.spokenName, contact.hindiPronunciation, contact.bengaliPronunciation, contact.languageVariations)
                     if (taught.filter(String::isNotBlank).any {
-                            parser.resolveAlias(it, proposed).matches.singleOrNull()?.id != targetId
-                        }) throw AliasConflict()
-                    // Exact display names may repeat, but adding one must not steal another
-                    // person's spoken name, pronunciation, family term or taught nickname.
+                            parser.resolveAlias(it, proposed).matches.any { it.id != targetId }
+                        }) {
+                        throw AliasConflict()
+                    }
                     val exact = Contact.normalized(contact.exactName)
                     if (parser.resolveAlias(contact.exactName, proposed).matches.any { other ->
                             other.id != targetId && (Contact.normalized(other.exactName) != exact ||
@@ -277,16 +284,9 @@ internal class ContactEditorViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: AliasConflict) {
-                mutableState.value = current.copy(error = R.string.nickname_conflict)
+                mutableState.value = editing.copy(error = R.string.nickname_conflict)
             } catch (_: StaleContact) {
-                mutableState.value = current.copy(error = R.string.contact_changed, stale = true)
-            } catch (_: Exception) {
-                mutableState.value = current.copy(error = R.string.save_failed)
-            } finally {
-                if (state.value != EditorState.Saved) {
-                    saved.remove<Boolean>("committing")
-                    saved["draft"] = current.draft
-                }
+                mutableState.value = editing.copy(error = R.string.contact_changed, stale = true)
             }
         }
     }

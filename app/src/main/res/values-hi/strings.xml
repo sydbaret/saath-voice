@@ -21,6 +21,7 @@
     <string name="hint_spoken_name">आप क्या कहकर बुलाते हैं</string>
     <string name="hint_hindi_pron">हिंदी उच्चारण</string>
     <string name="hint_bengali_pron">बांग्ला उच्चारण</string>
+    <string name="hint_language_variations">अन्य उच्चारण</string>
     <string name="err_exact_name_required">WhatsApp पर दिखने वाला नाम लिखें।</string>
     <string name="btn_cancel">रद्द करें</string>
     <string name="btn_yes">हाँ</string>

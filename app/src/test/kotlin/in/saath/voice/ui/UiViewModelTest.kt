@@ -119,6 +119,7 @@ class UiViewModelTest {
         vm.change(initial.copy(exactName = "   "))
         vm.save()
         assertEquals(R.string.err_exact_name_required, (vm.state.value as EditorState.Editing).error)
+        assertEquals(false, (vm.state.value as EditorState.Editing).saving)
         assertEquals("Maya", people.loadAll().single().exactName)
         vm.change(initial.copy(exactName = "  Maya Patel  "))
         vm.save()
@@ -344,7 +345,7 @@ class UiViewModelTest {
         }
         override suspend fun startRecovery() = Unit
         override suspend fun saveEdit(original: Contact?, replacement: Contact, repairKey: String?,
-                                      validate: (List<Contact>) -> Unit) {
+                                    validate: (List<Contact>) -> Unit) {
             if (loadAll().find { it.id == replacement.id } != original) throw StaleContact()
             validate(loadAll().filterNot { it.id == replacement.id } + replacement)
             save(replacement)

@@ -116,7 +116,11 @@ class CommandSafetyTest {
         val coach = Contact("Anna", relationships = "tennis coach")
         val snapshot = listOf(nickname, parent, coach)
         Mockito.`when`(repository.loadAll()).thenReturn(snapshot)
-        assertTrue(parser.resolveAlias("মা", snapshot).needsUserSelection())
+        val r1 = parser.resolveAlias("মা", snapshot)
+        val s = "মা"
+        java.io.File("/tmp/debug3.txt").writeText("DEBUG raw hex: ${s.toByteArray().joinToString(",") { "%02x".format(it) }}\n")
+        java.io.File("/tmp/debug3.txt").appendText("DEBUG resolveAlias মা: matches=${r1.matches.map { it.exactName }}, needsUserSelection=${r1.needsUserSelection()}, outcome=${r1.outcome}\n")
+        assertTrue(r1.needsUserSelection())
         assertTrue(parser.resolve("কল মা").needsUserSelection())
         assertTrue(parser.resolve("আমার মাকে কল করো").needsUserSelection())
         assertTrue(parser.resolve("call আমার মা").needsUserSelection())
