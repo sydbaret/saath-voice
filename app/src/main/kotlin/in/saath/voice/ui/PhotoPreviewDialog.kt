@@ -2,8 +2,10 @@ package `in`.saath.voice.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -37,19 +39,29 @@ internal fun PhotoPreviewDialog(
                 modifier = Modifier.padding(SaathSize.gutter),
                 verticalArrangement = Arrangement.spacedBy(SaathSize.medium)
             ) {
-                Text(stringResource(R.string.photo_preview_title), style = MaterialTheme.typography.titleLarge)
-                Text(
-                    stringResource(R.string.photo_preview_subtitle, person.exactName),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        person.exactName[0].toString(),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                Text(person.exactName, style = MaterialTheme.typography.titleLarge)
+                person.whatsAppNumber?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                }
                 if (uri != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(200.dp)
+                            .height(120.dp)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        // Placeholder for image preview; real decoding happens off-main.
                         Text(stringResource(R.string.photo_preview_uri), style = MaterialTheme.typography.labelSmall)
                     }
                 } else {
@@ -60,16 +72,16 @@ internal fun PhotoPreviewDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     OutlinedButton(
-                        onClick = onChangePhoto,
-                        modifier = Modifier.heightIn(min = 48.dp).weight(1f)
-                    ) {
-                        Text(stringResource(R.string.photo_change_photo))
-                    }
-                    OutlinedButton(
                         onClick = onChangePerson,
-                        modifier = Modifier.heightIn(min = 48.dp).weight(1f)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(stringResource(R.string.photo_change_person))
+                    }
+                    OutlinedButton(
+                        onClick = onChangePhoto,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.photo_change_photo))
                     }
                 }
                 Row(
@@ -78,13 +90,13 @@ internal fun PhotoPreviewDialog(
                 ) {
                     TextButton(
                         onClick = onCancel,
-                        modifier = Modifier.heightIn(min = 48.dp).weight(1f)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(stringResource(R.string.photo_cancel))
                     }
-                    FilledTonalButton(
+                    Button(
                         onClick = onContinue,
-                        modifier = Modifier.heightIn(min = 48.dp).weight(1f)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(stringResource(R.string.photo_continue))
                     }

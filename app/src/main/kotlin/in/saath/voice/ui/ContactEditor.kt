@@ -191,7 +191,6 @@ internal fun ContactForm(
             next = true, invalid = state.error == R.string.err_exact_name_required
         ) { change(draft.copy(exactName = it)) }
         if (state.error == R.string.err_exact_name_required) EditorError(state.error)
-        else if (nameFocused) EditorHelp(R.string.contact_help)
 
         val phoneError = state.error?.takeIf {
             it == R.string.whatsapp_number_invalid || it == R.string.whatsapp_number_taken
@@ -202,7 +201,6 @@ internal fun ContactForm(
             phone = true, invalid = phoneError != null
         ) { change(draft.copy(whatsAppNumber = it)) }
         if (phoneError != null) EditorError(phoneError)
-        else if (phoneFocused || draft.whatsAppNumber.isNotEmpty()) EditorHelp(R.string.whatsapp_number_help)
 
         Disclosure(stringResource(R.string.editor_pronunciation), pronunciation, { pronunciation = !pronunciation }) {
             EditorField(R.string.hint_spoken_name, draft.spokenName, state.editable, next = true) {
@@ -329,7 +327,7 @@ private fun NicknameFields(
     if (state.error == R.string.nickname_required) EditorError(state.error)
     val button = Modifier.heightIn(min = SaathSize.touch)
     val canAdd = enabled && draft.newNickname.isNotBlank()
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(SaathSize.small)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(SaathSize.small)) {
         FilledTonalButton(
             enabled = canAdd, modifier = if (canAdd) button.pressFeedback() else button,
             onClick = { focus.clearFocus(); add(draft.newNickname) }

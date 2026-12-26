@@ -16,17 +16,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.animation.core.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -169,7 +171,7 @@ internal fun ContactsScreen(
                                 Modifier.padding(SaathSize.medium).semantics { liveRegion = LiveRegionMode.Polite })
                         }
                     }
-                    items(state.filtered, key = { it.id }) { contact ->
+                    itemsIndexed(state.filtered) { _, contact ->
                         val expanded = openId == contact.id
                         ContactRow(
                             contact, expanded,
@@ -215,9 +217,17 @@ private fun ContactRow(
     contact: Contact, expanded: Boolean, toggle: () -> Unit,
     edit: () -> Unit, teach: () -> Unit, delete: () -> Unit
 ) {
-    val background = if (expanded) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface
-    Column(Modifier.fillMaxWidth().background(background, MaterialTheme.shapes.medium)) {
-        DisclosureHeader(expanded, toggle) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = SaathSize.small, horizontal = SaathSize.medium),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SaathSize.small)
+        ) {
             PersonAvatar(contact.exactName)
             Column(Modifier.weight(1f)) {
                 Text(contact.exactName, style = MaterialTheme.typography.titleLarge,
@@ -226,48 +236,43 @@ private fun ContactRow(
                 if (number != null) {
                     Text(stringResource(R.string.whatsapp_number_ending, number.takeLast(4)),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else if (!expanded) {
-                    contact.identifyingDetail()?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
                 }
             }
         }
-        if (expanded) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = SaathSize.small)) {
-                val editLabel = stringResource(R.string.edit_person, contact.exactName)
-                val teachLabel = stringResource(R.string.teach_person, contact.exactName)
-                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(SaathSize.small)) {
-                    FilledTonalButton(
-                        onClick = edit, contentPadding = PaddingValues(horizontal = SaathSize.medium),
-                        modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback().semantics { contentDescription = editLabel }
-                    ) {
-                        Icon(Icons.Default.Edit, null)
-                        Spacer(Modifier.width(SaathSize.tiny))
-                        Text(stringResource(R.string.btn_edit))
-                    }
-                    TextButton(
-                        onClick = teach,
-                        modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback().semantics { contentDescription = teachLabel }
-                    ) { Text(stringResource(R.string.btn_teach)) }
-                }
-                RemovalMenu(
-                    description = stringResource(R.string.directory_more_person, contact.exactName),
-                    label = stringResource(R.string.btn_delete), remove = delete,
-                    actionDescription = stringResource(R.string.delete_person, contact.exactName)
-                )
-            }
-            Column(
-                Modifier.padding(horizontal = SaathSize.medium, vertical = SaathSize.small),
-                verticalArrangement = Arrangement.spacedBy(SaathSize.small)
+        IconButton(
+            modifier = Modifier.size(SaathSize.touch),
+            onClick = toggle
+        ) {
+            Icon(Icons.Default.KeyboardArrowDown, null,
+                Modifier.rotate(if (expanded) 180f else 0f),
+                tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+    if (expanded) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = SaathSize.medium),
+            horizontalArrangement = Arrangement.spacedBy(SaathSize.small)
+        ) {
+            TextButton(
+                onClick = edit,
+                modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback()
             ) {
-                Detail(R.string.editor_relationship, contact.relationships)
-                Detail(R.string.nicknames, contact.nicknamesList.joinToString(", "))
-                Detail(R.string.hint_spoken_name, contact.spokenName)
-                Detail(R.string.hint_hindi_pron, contact.hindiPronunciation)
-                Detail(R.string.hint_bengali_pron, contact.bengaliPronunciation)
-                Detail(R.string.hint_language_variations, contact.pronunciations.joinToString(", "))
+                Icon(Icons.Default.Edit, null)
+                Spacer(Modifier.width(SaathSize.tiny))
+                Text(stringResource(R.string.btn_edit))
+            }
+            TextButton(
+                onClick = teach,
+                modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback()
+            ) { Text(stringResource(R.string.btn_teach)) }
+            TextButton(
+                onClick = delete,
+                modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+            ) {
+                Icon(Icons.Default.Delete, null)
+                Spacer(Modifier.width(SaathSize.tiny))
+                Text(stringResource(R.string.btn_delete))
             }
         }
     }
@@ -300,9 +305,7 @@ private fun RemovalMenu(
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
-                modifier = Modifier.heightIn(min = SaathSize.touch).semantics {
-                    if (actionDescription != null) contentDescription = actionDescription
-                },
+                modifier = Modifier.heightIn(min = SaathSize.touch),
                 text = { Text(label, color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
                 onClick = { open = false; remove() }

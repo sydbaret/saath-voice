@@ -210,9 +210,6 @@ internal fun SettingsScreen(
         }
         SettingsGroup(R.string.settings_privacy) {
             SettingsLink(label = R.string.btn_find_contact, onClick = contacts)
-            Disclosure(stringResource(R.string.privacy_details), privacy, { privacy = !privacy }) {
-                Explanation(R.string.contact_storage_notice, reveal = true)
-            }
         }
     }
     if (showConsent) {
@@ -283,55 +280,36 @@ private fun SpeechPreferences(
     disconnect: () -> Unit,
     unpair: () -> Unit
 ) {
-    // Only the disclosure survives recreation. No code, certificate or pending confirmation does.
-    var setup by rememberSaveable(state.connected) { mutableStateOf(false) }
-    var forget by remember(state.generation) { mutableStateOf(false) }
+    val providerName = stringResource(state.providerName)
     Row(
         Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(SaathSize.small)
     ) {
         HomeGlyph(HomeAction.Speak, Modifier.size(SaathSize.icon))
-        val provider = stringResource(state.providerName)
         Text(
-            if (state.connected) stringResource(R.string.voice_connected, provider) else provider,
+            if (state.connected) stringResource(R.string.voice_connected, providerName) else providerName,
             style = MaterialTheme.typography.labelLarge
         )
     }
-    if (state.connected) Explanation(R.string.sarvam_privacy)
-    if (state.failed && (setup || !state.speechReady)) {
-        // A paused provider needs a way forward immediately. Computer instructions belong in setup.
-        val error = if (!setup) R.string.bridge_expired else when (state.issue) {
-            BridgeIssue.CODE -> R.string.bridge_code_error
-            BridgeIssue.CERTIFICATE -> R.string.bridge_certificate_error
-            BridgeIssue.UNCONFIGURED -> R.string.bridge_missing
-            BridgeIssue.INCOMPATIBLE -> R.string.bridge_old
-            BridgeIssue.EXPIRED -> R.string.bridge_expired
-            else -> R.string.connection_failed
-        }
-        val target = remember { BringIntoViewRequester() }
-        Text(stringResource(error), Modifier.bringIntoViewRequester(target)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+    if (state.failed && !state.speechReady) {
+        Text(stringResource(R.string.connection_failed),
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
-        LaunchedEffect(state.generation) { target.bringIntoView() }
     }
     Explanation(R.string.voice_explanation)
     if (state.connected || state.connecting) {
         PreferenceButton(R.string.btn_disconnect, disconnect)
     } else {
-        if (!state.speechReady) {
-            PrimaryAction(stringResource(R.string.use_android), disconnect)
-        }
-        Disclosure(stringResource(R.string.setup_sarvam), setup, { setup = !setup }) {
+        PrimaryAction(stringResource(R.string.use_android), disconnect)
+        var disclosureExpanded by remember { mutableStateOf(false) }
+        Disclosure(stringResource(R.string.setup_sarvam), disclosureExpanded, { disclosureExpanded = !disclosureExpanded }) {
             Explanation(R.string.sarvam_privacy, reveal = true)
-            key(state.generation) {
-                PairingForm(remembered = state.paired, connect = connect)
-            }
+            PairingForm(remembered = state.paired, connect = connect)
         }
     }
     if (state.paired) {
-        TextButton(onClick = { forget = true }, modifier = Modifier.fillMaxWidth()
-            .heightIn(min = SaathSize.touch).pressFeedback()) {
+        var forget by remember { mutableStateOf(false) }
+        TextButton(onClick = { forget = true }, modifier = Modifier.fillMaxWidth().heightIn(min = SaathSize.touch).pressFeedback()) {
             Text(stringResource(R.string.btn_unpair), textAlign = TextAlign.Center)
         }
         if (forget) {

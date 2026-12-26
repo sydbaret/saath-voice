@@ -40,71 +40,40 @@ internal object SaathSize {
     val compactAction = 176.dp
     val largeTextAction = 208.dp
     val maxAction = 232.dp
-    val lift = 1.dp
     val maxWidth = 640.dp
 }
 
-// The action always has white lettering. Material primary also serves as text on the page.
 internal object SaathInk {
-    val cobalt = Color(0xFF3049C9)
-    val midnight = Color(0xFF152141)
-    val mist = Color(0xFFF3F6FF)
-    val mango = Color(0xFFFFC56A)
-    val face = Color.White
-    val crest = Color(0xFF4868E8)
-    val shade = Color(0xFF243AB1)
-    val glow = mango.copy(alpha = .26f)
+    val white = Color.White
+    val nearBlack = Color(0xFF1A1A1A)
+    val subtle = Color(0xFF6B7280)
+    val deepGreen = Color(0xFF006D65)
+    val surfaceVariant = Color(0xFFF3F4F6)
+    val glow = deepGreen.copy(alpha = 0.15f)
+    val cobalt = Color(0xFF3B82F6)
+    val mango = Color(0xFFF59E0B)
+    val face = Color(0xFFFCA5A5)
 }
 
-private val Light = lightColorScheme(
-    primary = SaathInk.cobalt, onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE5FF), onPrimaryContainer = Color(0xFF162D85),
-    secondary = Color(0xFF455579), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE5EBFF), onSecondaryContainer = SaathInk.midnight,
-    tertiary = Color(0xFF785000), onTertiary = Color.White,
-    tertiaryContainer = SaathInk.mango, onTertiaryContainer = SaathInk.midnight,
-    background = SaathInk.mist, onBackground = SaathInk.midnight,
-    surface = SaathInk.mist, onSurface = SaathInk.midnight,
-    onSurfaceVariant = Color(0xFF475475), surfaceVariant = Color(0xFFE2E8FA),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFEBF0FF), surfaceContainerHigh = Color(0xFFE5EBFA),
-    surfaceContainerHighest = Color(0xFFDCE3F7),
-    outline = Color(0xFF697699), outlineVariant = Color(0xFFC6CFE9)
-)
-
-private val Dark = darkColorScheme(
-    primary = Color(0xFFB3C3FF), onPrimary = Color(0xFF102967),
-    primaryContainer = Color(0xFF253D80), onPrimaryContainer = Color(0xFFE4EAFF),
-    secondary = Color(0xFFC2CEEF), onSecondary = SaathInk.midnight,
-    secondaryContainer = Color(0xFF273656), onSecondaryContainer = SaathInk.mist,
-    tertiary = SaathInk.mango, onTertiary = Color(0xFF412B00),
-    tertiaryContainer = Color(0xFF654516), onTertiaryContainer = Color(0xFFFFE0AC),
-    background = Color(0xFF0D152D), onBackground = SaathInk.mist,
-    surface = Color(0xFF0D152D), onSurface = SaathInk.mist,
-    onSurfaceVariant = Color(0xFFC0CAE4), surfaceVariant = Color(0xFF2C3959),
-    surfaceContainerLowest = Color(0xFF080F20), surfaceContainerLow = Color(0xFF1B2949),
-    surfaceContainer = Color(0xFF202F50), surfaceContainerHigh = Color(0xFF253455),
-    surfaceContainerHighest = Color(0xFF303F62),
-    outline = Color(0xFF969FC1), outlineVariant = Color(0xFF445578)
-)
-
-// Keep Android's native fallback fonts and natural tracking for Indic clusters.
 private fun type(size: Int, leading: Int, weight: FontWeight) = TextStyle(
-    fontFamily = FontFamily.SansSerif, fontSize = size.sp, lineHeight = leading.sp,
-    fontWeight = weight, letterSpacing = 0.sp
+    fontFamily = FontFamily.SansSerif,
+    fontSize = size.sp,
+    lineHeight = leading.sp,
+    fontWeight = weight,
+    letterSpacing = 0.0.sp
 )
 
-internal val SaathWordmark = type(24, 34, FontWeight.ExtraBold).copy(letterSpacing = (-0.8).sp)
+internal val SaathWordmark = type(12, 16, FontWeight.ExtraBold).copy(letterSpacing = (-0.4).sp)
 
 private val SaathType = Typography(
-    headlineLarge = type(30, 42, FontWeight.Bold).copy(lineBreak = LineBreak.Heading),
-    headlineMedium = type(26, 38, FontWeight.Bold).copy(lineBreak = LineBreak.Heading),
-    headlineSmall = type(24, 34, FontWeight.SemiBold),
-    titleLarge = type(22, 32, FontWeight.SemiBold),
-    titleMedium = type(18, 28, FontWeight.SemiBold),
-    bodyLarge = type(16, 24, FontWeight.Normal),
-    bodyMedium = type(15, 22, FontWeight.Normal),
-    labelLarge = type(16, 24, FontWeight.Medium)
+    headlineLarge = type(22, 28, FontWeight.Bold).copy(lineBreak = LineBreak.Heading),
+    headlineMedium = type(18, 26, FontWeight.SemiBold).copy(lineBreak = LineBreak.Heading),
+    headlineSmall = type(16, 22, FontWeight.SemiBold),
+    titleLarge = type(16, 24, FontWeight.SemiBold),
+    titleMedium = type(14, 20, FontWeight.Medium),
+    bodyLarge = type(14, 20, FontWeight.Normal),
+    bodyMedium = type(13, 18, FontWeight.Normal),
+    labelLarge = type(12, 16, FontWeight.Medium)
 )
 
 private val SaathShapes = Shapes(
@@ -114,16 +83,41 @@ private val SaathShapes = Shapes(
     extraLarge = RoundedCornerShape(SaathSize.section)
 )
 
+private val Light = lightColorScheme(
+    primary = SaathInk.deepGreen,
+    onPrimary = SaathInk.white,
+    primaryContainer = Color(0xFFD1FAE5),
+    onPrimaryContainer = SaathInk.deepGreen,
+    secondary = SaathInk.subtle,
+    onSecondary = SaathInk.white,
+    secondaryContainer = Color(0xFFF3F4F6),
+    onSecondaryContainer = SaathInk.nearBlack,
+    background = Color.White,
+    onBackground = SaathInk.nearBlack,
+    surface = Color.White,
+    onSurface = SaathInk.nearBlack,
+    onSurfaceVariant = SaathInk.subtle,
+    surfaceVariant = SaathInk.surfaceVariant,
+    outline = Color(0xFFD1D5DB),
+    outlineVariant = Color(0xFFE5E7EB)
+)
+
 @Composable
 internal fun SaathTheme(
     modifier: Modifier = Modifier,
-    dark: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(colorScheme = if (dark) Dark else Light, typography = SaathType, shapes = SaathShapes) {
+    MaterialTheme(colorScheme = Light, typography = SaathType, shapes = SaathShapes) {
         Surface(modifier.fillMaxSize()) {
-            Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.widthIn(max = SaathSize.maxWidth).fillMaxSize()) { content() }
+            Box(
+                Modifier.safeDrawingPadding().imePadding(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Box(
+                    Modifier.widthIn(max = SaathSize.maxWidth).fillMaxSize()
+                ) {
+                    content()
+                }
             }
         }
     }
