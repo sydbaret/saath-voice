@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { Readable } = require('node:stream');
 const { createApp } = require('../server');
+const { pairing, CODE_LIFETIME, SESSION_LIFETIME } = require('../pairing');
 
 // Only the Sarvam transport is replaced. Requests to Express use real local HTTP.
 const testKey = 'synthetic-test-subscription';
@@ -38,10 +39,11 @@ function recording(bytes = wav()) {
   return form;
 }
 
-async function bridge(t, { key = testKey, upstream, timeoutMs } = {}) {
+async function bridge(t, { key = testKey, upstream, timeoutMs, clock = Date.now } = {}) {
   const calls = [];
+  const sessions = pairing(clock);
   const app = createApp({
-    apiKey: key, timeoutMs,
+    apiKey: key, timeoutMs, sessions, clock,
     fetchImpl: async (url, options) => {
       calls.push({ url, ...options });
       if (!upstream) throw new Error('Unexpected upstream request');
@@ -51,12 +53,15 @@ async function bridge(t, { key = testKey, upstream, timeoutMs } = {}) {
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => {
+    sessions.close();
     server.close(resolve);
     server.closeAllConnections();
   }));
   const base = 'http://127.0.0.1:' + server.address().port;
   const request = (path, options) => fetch(base + path, options);
-  const pair = await request('/pairing-credential');
+  const pair = await request('/pairing-credential', {
+    method: 'POST', headers: { 'X-Pairing-Code': sessions.issue() }
+  });
   assert.equal(pair.status, 200);
   assert.equal(pair.headers.get('cache-control'), 'no-store');
   const { credential } = await pair.json();
@@ -67,7 +72,7 @@ async function bridge(t, { key = testKey, upstream, timeoutMs } = {}) {
   const synthesize = (input = textRequest) => request('/text-to-speech', {
     method: 'POST', headers: { ...headers, ...jsonHeaders }, body: JSON.stringify(input)
   });
-  return { calls, headers, request, transcribe, synthesize };
+  return { calls, headers, request, transcribe, synthesize, sessions };
 }
 
 test('server starts and health check works without sending anything to Sarvam', async t => {
@@ -76,6 +81,7 @@ test('server starts and health check works without sending anything to Sarvam', 
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.status, 'ok');
+  assert.equal(body.protocol, 2);
   assert.equal(body.speechAvailable, true);
   assert.equal(JSON.stringify(body).includes(testKey), false);
   assert.equal(calls.length, 0);
@@ -196,11 +202,11 @@ test('malformed route returns 404', async t => {
 });
 
 test('oversized payload returns 413 even for chunked uploads', async t => {
-  const { request, calls } = await bridge(t);
+  const { request, calls, headers } = await bridge(t);
   const huge = Buffer.alloc(1024 * 1024 + 1);
   for (const body of [huge, Readable.from([huge])]) {
     const res = await request('/speech-to-text', {
-      method: 'POST', headers: { 'X-API-Key': testKey }, body, duplex: 'half'
+      method: 'POST', headers, body, duplex: 'half'
     });
     assert.equal(res.status, 413);
     assert.equal((await res.json()).error.code, 'PAYLOAD_TOO_LARGE');
@@ -282,4 +288,113 @@ test('pairing cannot be read from a browser origin', async t => {
   const res = await request('/pairing-credential', { headers: { Origin: 'https://example.org' } });
   assert.equal(res.status, 403);
   assert.equal((await res.json()).credential, undefined);
+});
+
+test('one-time invitation cannot be retrieved or replayed, copied API keys never grant local access', async t => {
+  const { request, headers, sessions, calls } = await bridge(t);
+  const pair = code => request('/pairing-credential', { method: 'POST', headers: { 'X-Pairing-Code': code } });
+  assert.equal((await request('/pairing-credential')).status, 404);
+  const code = sessions.issue();
+  const response = await pair(code);
+  assert.equal(response.status, 200);
+  const next = { 'X-Pairing-Credential': (await response.json()).credential };
+  assert.equal((await pair(code)).status, 401);
+  assert.equal((await request('/session', { headers })).status, 401);
+  assert.equal((await request('/session', { headers: next })).status, 200);
+  assert.equal((await request('/session', { method: 'DELETE', headers: next })).status, 204);
+  assert.equal((await request('/session', { headers: next })).status, 401);
+  assert.equal((await request('/text-to-speech', { method: 'POST', headers: { 'X-API-Key': testKey } })).status, 401);
+  assert.equal(calls.length, 0);
+});
+
+test('session and invitation expiry, attempt budget, and quota reset use a controlled clock', async t => {
+  let now = 60000;
+  const { sessions, headers, transcribe, calls } = await bridge(t, {
+    clock: () => now, upstream: () => Response.json({ transcript: 'hello' })
+  });
+  let code = sessions.issue();
+  for (let i = 0; i < 5; i++) assert.equal(sessions.redeem('invalid'), null);
+  assert.equal(sessions.redeem(code), null);
+  code = sessions.issue();
+  now += CODE_LIFETIME;
+  assert.equal(sessions.redeem(code), null);
+  for (let i = 0; i < 10; i++) assert.equal((await transcribe()).status, 200);
+  assert.equal((await (await transcribe()).json()).error.code, 'LOCAL_RATE_LIMITED');
+  now += 60_000;
+  assert.equal((await transcribe()).status, 200);
+  now += SESSION_LIFETIME;
+  assert.equal(sessions.lookup(headers['X-Pairing-Credential']), null);
+  assert.equal((await transcribe()).status, 401);
+  assert.equal(calls.length, 11);
+});
+
+test('revocation aborts pending work and refuses new requests', { timeout: 3000 }, async t => {
+  const started = Promise.withResolvers();
+  const { synthesize, request, headers, calls } = await bridge(t, {
+    upstream: async ({ signal }) => {
+      started.resolve();
+      await once(signal, 'abort');
+      throw signal.reason;
+    }
+  });
+  const pending = synthesize();
+  await started.promise;
+  assert.equal((await request('/session', { method: 'DELETE', headers })).status, 204);
+  assert.equal((await pending).status, 401);
+  assert.equal((await synthesize()).status, 401);
+  assert.equal(calls.length, 1);
+});
+
+test('ambiguous fields, unsupported rates and conflicting language codes fail before forwarding', async t => {
+  const { transcribe, synthesize, calls } = await bridge(t);
+  const duplicate = recording();
+  duplicate.append('language_code', 'bn-IN');
+  assert.equal((await transcribe(duplicate)).status, 400);
+  const invalid = wav();
+  invalid.writeUInt32LE(22050, 24);
+  invalid.writeUInt32LE(44100, 28);
+  assert.equal((await transcribe(recording(invalid))).status, 400);
+  assert.equal((await synthesize({ ...textRequest, language_code: 'hi-IN' })).status, 400);
+  assert.equal(calls.length, 0);
+});
+
+test('bounds chunked and declared replies, and rejects corrupted WAV containers', async t => {
+  const corrupt = wav();
+  corrupt.writeUInt32LE(0, 40);
+  const replies = [
+    () => new Response(Readable.from([Buffer.alloc(65536), Buffer.alloc(1)])),
+    () => new Response('{}', { headers: { 'content-length': String(12 * 1024 * 1024 + 1) } }),
+    () => Response.json({ audios: [corrupt.toString('base64')] }),
+    () => Response.json({ transcript: '  ' })
+  ];
+  const { transcribe, synthesize } = await bridge(t, { upstream: () => replies.shift()() });
+  for (const send of [transcribe, synthesize, synthesize]) {
+    const res = await send();
+    assert.equal(res.status, 502);
+    assert.equal((await res.json()).error.code, 'INVALID_SPEECH_RESPONSE');
+  }
+  assert.equal((await (await transcribe()).json()).error.code, 'NO_SPEECH');
+});
+
+test('private configuration uses one line, accepts private files and rejects unsafe sources', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const os = require('node:os');
+  const { readKey } = require('../bridge');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'saath-key-fixture-'));
+  const config = path.join(root, 'test.txt');
+  try {
+    assert.equal(readKey(config, {}), '');
+    fs.writeFileSync(config, testKey + '\n', { mode: 0o600 });
+    assert.equal(readKey(config, {}), testKey);
+    fs.symlinkSync(config, config + '.link');
+    assert.throws(() => readKey(config + '.link', {}));
+    fs.writeFileSync(config, testKey + '\nextra');
+    assert.throws(() => readKey(config, {}));
+    fs.writeFileSync(config, testKey);
+    fs.chmodSync(config, 0o644);
+    assert.throws(() => readKey(config, {}));
+  } finally {
+    fs.rmSync(root, { recursive: true });
+  }
 });

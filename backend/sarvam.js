@@ -23,7 +23,7 @@ function isRecording(wav) {
   if (!isWav(wav)) return false;
   const sampleRate = wav.readUInt32LE(24);
   const dataSize = wav.length - 44;
-  return wav.readUInt32LE(4) === wav.length - 8 &&
+  return sampleRate === 16_000 && wav.readUInt32LE(4) === wav.length - 8 &&
     wav.toString('latin1', 12, 16) === 'fmt ' && wav.readUInt32LE(16) === 16 &&
     wav.readUInt16LE(20) === 1 && wav.readUInt16LE(22) === 1 &&
     wav.readUInt32LE(28) === sampleRate * 2 && wav.readUInt16LE(32) === 2 &&
@@ -37,6 +37,9 @@ async function transcription(body, contentType) {
     form = await new Response(body, { headers: { 'content-type': contentType } }).formData();
   } catch {
     throw new SpeechError(400, 'INVALID_REQUEST', 'Expected a multipart WAV upload.');
+  }
+  for (const field of ['file', 'language_code', 'model', 'mode']) {
+    requireInput(form.getAll(field).length <= 1, 'Duplicate multipart field.');
   }
   const file = form.get('file');
   const language = form.get('language_code');
@@ -93,6 +96,47 @@ function upstreamError(status) {
   }
 }
 
+// Inspect RIFF chunks, including optional metadata, before returning any audio.
+function validPrompt(bytes) {
+  if (!isWav(bytes) || bytes.length > 8 * 1024 * 1024 || bytes.readUInt32LE(4) !== bytes.length - 8) return false;
+  let rate = 0;
+  let data = false;
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const type = bytes.toString('latin1', offset, offset + 4);
+    const size = bytes.readUInt32LE(offset + 4);
+    offset += 8;
+    if (size > bytes.length - offset) return false;
+    if (type === 'fmt ') {
+      if (rate || size < 16 || bytes.readUInt16LE(offset) !== 1 || bytes.readUInt16LE(offset + 2) !== 1 ||
+          bytes.readUInt16LE(offset + 12) !== 2 || bytes.readUInt16LE(offset + 14) !== 16) return false;
+      rate = bytes.readUInt32LE(offset + 4);
+      if (rate < 8000 || rate > 48000 || bytes.readUInt32LE(offset + 8) !== rate * 2) return false;
+    } else if (type === 'data') {
+      if (data || !rate || !size || size % 2 || size > 90 * rate * 2) return false;
+      data = true;
+    }
+    offset += size + (size % 2);
+  }
+  return data && offset === bytes.length;
+}
+
+async function boundedJson(response, limit) {
+  const tooLarge = new SpeechError(502, 'INVALID_SPEECH_RESPONSE', 'Speech response is too large.');
+  if (Number(response.headers.get('content-length')) > limit) {
+    await response.body?.cancel();
+    throw tooLarge;
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const bytes of response.body) {
+    total += bytes.length;
+    if (total > limit) throw tooLarge;
+    chunks.push(bytes);
+  }
+  return JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+}
+
 async function requestSpeech(path, payload, apiKey, signal, fetchImpl) {
   const response = await fetchImpl(API + path, {
     method: 'POST',
@@ -106,7 +150,7 @@ async function requestSpeech(path, payload, apiKey, signal, fetchImpl) {
     throw upstreamError(response.status);
   }
 
-  const result = await response.json();
+  const result = await boundedJson(response, path === '/text-to-speech' ? 12 * 1024 * 1024 : 64 * 1024);
   if (!result?.error && path === '/speech-to-text' && typeof result?.transcript === 'string') {
     const transcript = result.transcript.trim();
     if (!transcript) throw new SpeechError(422, 'NO_SPEECH', 'No speech was recognized.');
@@ -116,7 +160,7 @@ async function requestSpeech(path, payload, apiKey, signal, fetchImpl) {
     const audio = result.audios[0];
     if (typeof audio === 'string') {
       const bytes = Buffer.from(audio, 'base64');
-      if (isWav(bytes) && bytes.toString('base64') === audio) return { audios: [audio] };
+      if (validPrompt(bytes) && bytes.toString('base64') === audio) return { audios: [audio] };
     }
   }
   throw new SpeechError(502, 'INVALID_SPEECH_RESPONSE', 'Sarvam returned an invalid speech response.');

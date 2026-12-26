@@ -1,8 +1,7 @@
 const express = require('express');
-const crypto = require('node:crypto');
+const { pairing } = require('./pairing');
 const { SpeechError, transcription, synthesis, requestSpeech } = require('./sarvam');
 
-const PORT = 4319;
 const HOST = '127.0.0.1';
 const MAX_BODY_SIZE = 1024 * 1024;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -12,10 +11,9 @@ function fail(res, status, code, message, details = null) {
   res.status(status).json({ error: { code, message, details } });
 }
 
-function createApp({ apiKey, fetchImpl = fetch, timeoutMs = 12_000 } = {}) {
+function createApp({ apiKey, fetchImpl = fetch, timeoutMs = 12_000, sessions = pairing(), clock = Date.now } = {}) {
   const app = express();
   const key = apiKey?.trim();
-  const pairingCredential = crypto.randomBytes(32).toString('hex');
   let windowStart = 0;
   let requestCount = 0;
   app.disable('x-powered-by');
@@ -30,31 +28,40 @@ function createApp({ apiKey, fetchImpl = fetch, timeoutMs = 12_000 } = {}) {
   });
 
   app.get('/health', (req, res) => {
-    res.json({ status: 'ok', speechAvailable: Boolean(key),
+    res.json({ status: 'ok', protocol: 2, speechAvailable: Boolean(key),
       timestamp: new Date().toISOString(), version: require('./package.json').version });
   });
 
-  app.get('/pairing-credential', (req, res) => {
-    res.json({ credential: pairingCredential });
+  app.post('/pairing-credential', (req, res) => {
+    const credential = sessions.redeem(req.get('x-pairing-code'));
+    if (!credential) return fail(res, 401, 'PAIRING_REJECTED', 'New pairing code required.');
+    res.json({ credential });
   });
 
   function authenticate(req, res, next) {
-    const pairing = req.get('x-pairing-credential');
-    const api = req.get('x-api-key') || req.get('authorization')?.replace(/^Bearer /i, '');
-    if (pairing !== pairingCredential && !(key && api === key)) {
-      return fail(res, 401, 'UNAUTHORIZED', 'Invalid or missing credentials.');
-    }
+    req.sessionSignal = sessions.lookup(req.get('x-pairing-credential'));
+    if (!req.sessionSignal) return fail(res, 401, 'UNAUTHORIZED', 'Invalid or expired session.');
+    next();
+  }
+
+  app.get('/session', authenticate, (req, res) => res.json({ active: true }));
+  app.delete('/session', authenticate, (req, res) => {
+    sessions.revoke(req.get('x-pairing-credential'));
+    res.sendStatus(204);
+  });
+
+  function limitSpeech(req, res, next) {
     if (!key) {
       return fail(res, 503, 'SPEECH_NOT_CONFIGURED', 'Configure the Sarvam API key on the computer.');
     }
     // All requests originate on loopback. Keep a single bounded window for this process.
-    const now = Date.now();
+    const now = clock();
     if (now - windowStart >= RATE_LIMIT_WINDOW_MS) {
       requestCount = 0;
       windowStart = now;
     }
     if (++requestCount > RATE_LIMIT_MAX_REQUESTS) {
-      return fail(res, 429, 'RATE_LIMITED', 'Too many requests.',
+      return fail(res, 429, 'LOCAL_RATE_LIMITED', 'Too many requests.',
         { limit: RATE_LIMIT_MAX_REQUESTS, windowMs: RATE_LIMIT_WINDOW_MS });
     }
     next();
@@ -64,17 +71,22 @@ function createApp({ apiKey, fetchImpl = fetch, timeoutMs = 12_000 } = {}) {
   const readBody = express.raw({ type: () => true, limit: MAX_BODY_SIZE, inflate: false });
 
   function speechRoute(path, prepare) {
-    app.post(path, authenticate, readBody, async (req, res, next) => {
+    app.post(path, authenticate, limitSpeech, readBody, async (req, res, next) => {
+      if (req.sessionSignal.aborted) return fail(res, 401, 'UNAUTHORIZED', 'Session ended.');
       const controller = new AbortController();
       const cancel = () => controller.abort();
       const timer = setTimeout(cancel, timeoutMs);
       res.once('close', cancel);
+      req.sessionSignal.addEventListener('abort', cancel, { once: true });
       try {
         const payload = await prepare(req);
+        controller.signal.throwIfAborted();
         const result = await requestSpeech(path, payload, key, controller.signal, fetchImpl);
+        controller.signal.throwIfAborted();
         if (!res.destroyed) res.json(result);
       } catch (err) {
         if (res.destroyed) return;
+        if (req.sessionSignal.aborted) return fail(res, 401, 'UNAUTHORIZED', 'Session ended.');
         if (controller.signal.aborted) {
           return fail(res, 504, 'SPEECH_TIMEOUT', 'Sarvam did not respond in time.');
         }
@@ -84,6 +96,7 @@ function createApp({ apiKey, fetchImpl = fetch, timeoutMs = 12_000 } = {}) {
       } finally {
         clearTimeout(timer);
         res.off('close', cancel);
+        req.sessionSignal.removeEventListener('abort', cancel);
       }
     });
   }
@@ -122,20 +135,11 @@ function createApp({ apiKey, fetchImpl = fetch, timeoutMs = 12_000 } = {}) {
 }
 
 if (require.main === module) {
-  const app = createApp({ apiKey: process.env.SARVAM_API_KEY });
-  const server = app.listen(PORT, HOST, () => {
-    console.log(`Saath speech bridge listening on http://${HOST}:${PORT}`);
-    if (!process.env.SARVAM_API_KEY?.trim()) console.warn('Sarvam is not configured. Android speech remains available.');
-  });
-  server.on('error', err => {
-    console.error(err.code === 'EADDRINUSE'
-      ? 'Port 4319 is in use. Stop the previous Saath bridge before starting this one.'
-      : 'Could not start the Saath speech bridge.');
+  require('./bridge').start(createApp).catch(error => {
+    // Only startup errors with fixed messages reach the terminal.
+    console.error(error.code ? 'Bridge startup failed. Check local configuration.' : error.message);
     process.exitCode = 1;
   });
-  const shutdown = () => server.close();
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
 }
 
 module.exports = { createApp };
