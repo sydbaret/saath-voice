@@ -1,0 +1,6 @@
+<resources>
+    <string name="directory_clear_search">Clear search</string>
+    <string name="directory_more">Contact list options</string>
+    <string name="directory_more_person">More options for %1$s</string>
+    <string name="directory_repairs_kept">Older entries awaiting review will stay on this phone.</string>
+</resources>

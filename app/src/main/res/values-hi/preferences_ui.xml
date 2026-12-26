@@ -1,0 +1,14 @@
+<resources>
+    <string name="settings_accessibility">सुलभता</string>
+    <string name="settings_privacy">गोपनीयता और संपर्क</string>
+    <string name="privacy_details">संपर्क कहाँ रहते हैं?</string>
+    <string name="setup_sarvam">Sarvam सेट अप करें</string>
+    <string name="sarvam_privacy">कंप्यूटर आपकी आवाज़ और Saath की बातें Sarvam को भेजता है। इनमें नाम, रिश्ते और जुड़े नंबर के आखिरी चार अंक हो सकते हैं।</string>
+    <string name="forget_title">इस कंप्यूटर का लिंक हटाएँ?</string>
+    <string name="forget_explanation">Saath अब Android की वॉइस सेवा इस्तेमाल करेगा। दोबारा जोड़ने के लिए फिर से फ़ाइल चुनें और नया कोड डालें।</string>
+    <string name="forget_confirm">लिंक हटाएँ</string>
+    <string name="bridge_code_help">कंप्यूटर पर दिख रहा कोड डालें। कोड किसी को न बताएँ। यहाँ कभी भी अपनी API कुंजी न डालें।</string>
+    <string name="bridge_reading">फ़ाइल पढ़ रहे हैं…</string>
+    <string name="bridge_chosen">फ़ाइल चुन ली गई</string>
+    <string name="bridge_remembered">पिछली फ़ाइल चुनी गई है। अगर ब्रिज दोबारा शुरू हुआ है तो नई फ़ाइल चुनें।</string>
+</resources>

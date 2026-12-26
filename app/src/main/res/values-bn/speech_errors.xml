@@ -1,17 +1,17 @@
 <resources>
     <string name="speech_input_rejected">Sarvam এই অনুরোধটি বুঝতে পারেনি। অন্যভাবে বলুন অথবা Android ভয়েস ইনপুট ব্যবহার করুন।</string>
     <string name="speech_no_words">কথা শোনা যায়নি। মাইক্রোফোনের কাছে এসে আবার বলুন।</string>
-    <string name="speech_reconnect">স্পিচ সেশনের মেয়াদ শেষ। সেটিংস থেকে আবার সংযোগ করুন অথবা Android ভয়েস ইনপুট ব্যবহার করুন।</string>
-    <string name="speech_credits">Sarvam-এর ক্রেডিট শেষ। ব্যালেন্স দেখুন অথবা Android ভয়েস ইনপুটের জন্য সেটিংস থেকে সংযোগ বিচ্ছিন্ন করুন।</string>
-    <string name="speech_access">Sarvam অনুমতি দেয়নি। সাবস্ক্রিপশন দেখুন অথবা Android ভয়েস ইনপুটের জন্য সেটিংস থেকে সংযোগ বিচ্ছিন্ন করুন।</string>
-    <string name="speech_local_limit">এই কম্পিউটারে অনেক অনুরোধ এসেছে। এক মিনিট পরে আবার চেষ্টা করুন।</string>
-    <string name="speech_vendor_limit">Sarvam এখন অনুরোধের সংখ্যা সীমিত করছে। পরে আবার চেষ্টা করুন।</string>
-    <string name="speech_timeout">স্পিচ পরিষেবা সময়মতো সাড়া দেয়নি। আবার চেষ্টা করুন।</string>
+    <string name="speech_reconnect">সংযোগের মেয়াদ শেষ। সেটিংসে আবার যুক্ত করুন বা Android বেছে নিন।</string>
+    <string name="speech_credits">Sarvam-এর ক্রেডিট শেষ। কথা বলতে সেটিংসে Android বেছে নিন।</string>
+    <string name="speech_access">Sarvam অনুমতি দেয়নি। কথা বলতে সেটিংসে Android বেছে নিন।</string>
+    <string name="speech_local_limit">কম্পিউটার ব্যস্ত। এক মিনিট পরে আবার চেষ্টা করুন।</string>
+    <string name="speech_vendor_limit">Sarvam এখন ব্যস্ত। একটু পরে আবার চেষ্টা করুন।</string>
+    <string name="speech_timeout">সময়মতো উত্তর আসেনি। আবার চেষ্টা করুন।</string>
     <string name="speech_too_large">রেকর্ডিং বা প্রশ্ন খুব বড়। ছোট বাক্য ব্যবহার করুন।</string>
     <string name="speech_bad_response">স্পিচ পরিষেবার উত্তর পড়া যায়নি। ব্রিজের সংস্করণ দেখে নিন।</string>
     <string name="speech_network">স্পিচ পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।</string>
-    <string name="speech_playback">প্রশ্নটি শোনানো যায়নি। অডিও সেটিংস দেখুন।</string>
-    <string name="speech_disconnected">স্পিচ সংযোগ বিচ্ছিন্ন হয়েছে। সেটিংস থেকে আবার সংযোগ করুন অথবা Android-এর স্পিচ পরিষেবা বেছে নিন।</string>
-    <string name="speech_busy">মাইক্রোফোন ব্যস্ত। অন্য রেকর্ডিং অ্যাপ বন্ধ করে আবার চেষ্টা করুন।</string>
+    <string name="speech_playback">প্রশ্নটি শোনানো যায়নি। সাউন্ড সেটিংস দেখুন।</string>
+    <string name="speech_disconnected">সংযোগ বিচ্ছিন্ন। সেটিংসে আবার যুক্ত করুন বা Android বেছে নিন।</string>
+    <string name="speech_busy">মাইক ব্যস্ত। অন্য রেকর্ডিং অ্যাপ বন্ধ করে আবার চেষ্টা করুন।</string>
     <string name="speech_uncertain">উত্তর স্পষ্ট ছিল না। আবার উত্তর দিন অথবা বোতাম ব্যবহার করুন।</string>
 </resources>

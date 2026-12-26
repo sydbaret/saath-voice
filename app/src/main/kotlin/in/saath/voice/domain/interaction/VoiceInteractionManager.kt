@@ -124,7 +124,7 @@ class VoiceInteractionManager internal constructor(
         }
         if (!context.canInteract()) return fail(strings.getString(R.string.safety_locked))
         session = backend?.state?.value
-        if (session?.speechReady == false) return fail(strings.getString(SpeechFailure.DISCONNECTED.message))
+        if (session?.speechReady == false) return fail(strings.getString(SpeechFailure.DISCONNECTED.message), Recovery.SETTINGS)
         if (!owner.acquire(this)) return fail(strings.getString(SpeechFailure.BUSY.message))
         turn.start()
         state = State.LISTENING
@@ -149,7 +149,7 @@ class VoiceInteractionManager internal constructor(
 
     fun providerChanged() {
         if (state != State.IDLE && session != backend?.state?.value) {
-            fail(strings.getString(SpeechFailure.DISCONNECTED.message))
+            fail(strings.getString(SpeechFailure.DISCONNECTED.message), Recovery.SETTINGS)
         }
     }
 
@@ -159,7 +159,7 @@ class VoiceInteractionManager internal constructor(
             !turn.isLive() -> expire()
             !context.canInteract() -> fail(strings.getString(R.string.safety_locked))
             session != backend?.state?.value -> providerChanged()
-            !PermissionManager.hasRecordAudio(context) -> fail(strings.getString(R.string.str_microphone_required))
+            !PermissionManager.hasRecordAudio(context) -> fail(strings.getString(R.string.str_microphone_required), Recovery.PERMISSIONS)
             else -> return true
         }
         return false
@@ -243,7 +243,7 @@ class VoiceInteractionManager internal constructor(
                 override fun onFailure(failure: SpeechFailure) {
                     pending.set(true)
                     conflicting.set(true)
-                    main.post { if (current(token)) voiceFailed(strings.getString(failure.message)) }
+                    main.post { if (current(token)) voiceFailed(failure) }
                 }
 
                 override fun onError(error: String) {
@@ -252,8 +252,8 @@ class VoiceInteractionManager internal constructor(
                     main.post {
                         if (!current(token)) return@post
                         val available = runCatching { speechRecognizer.isAvailable }.getOrDefault(false)
-                        val message = if (available) R.string.speech_failed else R.string.voice_engine_missing
-                        voiceFailed(strings.getString(message))
+                        if (available) voiceFailed(strings.getString(R.string.speech_failed))
+                        else voiceFailed(SpeechFailure.UNAVAILABLE)
                     }
                 }
             })
@@ -452,7 +452,7 @@ class VoiceInteractionManager internal constructor(
                     fileDelivery.post { if (current(token)) playPrompt(result) else audio.discard(result) }
                 }
                 override fun onFailure(failure: SpeechFailure) {
-                    main.post { if (current(token)) voiceFailed(strings.getString(failure.message)) }
+                    main.post { if (current(token)) voiceFailed(failure) }
                 }
                 override fun onError(error: String) = onFailure(SpeechFailure.PLAYBACK)
             })
@@ -486,9 +486,19 @@ class VoiceInteractionManager internal constructor(
         }
     }
 
+    private fun voiceFailed(failure: SpeechFailure) {
+        val recovery = when (failure) {
+            SpeechFailure.PERMISSION -> Recovery.PERMISSIONS
+            SpeechFailure.UNAVAILABLE, SpeechFailure.RECONNECT, SpeechFailure.DISCONNECTED,
+            SpeechFailure.CREDITS, SpeechFailure.ACCESS -> Recovery.SETTINGS
+            else -> Recovery.RETRY
+        }
+        voiceFailed(strings.getString(failure.message), recovery)
+    }
+
     /** Keep the displayed request available to touch, never turn an audio error into permission to listen. */
-    private fun voiceFailed(reason: String) {
-        if (state != State.CONFIRMING && state != State.CLARIFYING) return fail(reason)
+    private fun voiceFailed(reason: String, recovery: Recovery = Recovery.RETRY) {
+        if (state != State.CONFIRMING && state != State.CLARIFYING) return fail(reason, recovery)
         endSpeech()
         turn.tapOnly()
         if (phase(config.confirmationTimeoutMs.toLong())) callback?.onTapRequired(reason)

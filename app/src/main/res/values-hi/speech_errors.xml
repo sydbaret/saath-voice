@@ -1,17 +1,17 @@
 <resources>
     <string name="speech_input_rejected">Sarvam इस अनुरोध को समझ नहीं पाया। अलग शब्दों में बोलें या Android वॉइस इनपुट इस्तेमाल करें।</string>
     <string name="speech_no_words">कोई आवाज़ नहीं मिली। माइक्रोफ़ोन के पास आकर फिर बोलें।</string>
-    <string name="speech_reconnect">स्पीच सत्र समाप्त हो गया है। सेटिंग में दोबारा जुड़ें या Android वॉइस इनपुट इस्तेमाल करें।</string>
-    <string name="speech_credits">Sarvam के क्रेडिट ख़त्म हो गए हैं। बैलेंस जाँचें या Android वॉइस इनपुट के लिए सेटिंग में कनेक्शन हटाएँ।</string>
-    <string name="speech_access">Sarvam ने पहुँच नहीं दी। सदस्यता जाँचें या Android वॉइस इनपुट के लिए सेटिंग में कनेक्शन हटाएँ।</string>
-    <string name="speech_local_limit">इस कंप्यूटर पर बहुत सारे अनुरोध आ चुके हैं। एक मिनट बाद फिर कोशिश करें।</string>
-    <string name="speech_vendor_limit">Sarvam अभी अनुरोधों की संख्या सीमित कर रहा है। बाद में कोशिश करें।</string>
-    <string name="speech_timeout">स्पीच सेवा से समय पर जवाब नहीं मिला। फिर कोशिश करें।</string>
+    <string name="speech_reconnect">कनेक्शन खत्म हो गया। सेटिंग में फिर जोड़ें या Android चुनें।</string>
+    <string name="speech_credits">Sarvam के क्रेडिट खत्म हो गए। बोलने के लिए सेटिंग में Android चुनें।</string>
+    <string name="speech_access">Sarvam की अनुमति नहीं मिली। बोलने के लिए सेटिंग में Android चुनें।</string>
+    <string name="speech_local_limit">कंप्यूटर व्यस्त है। एक मिनट बाद फिर कोशिश करें।</string>
+    <string name="speech_vendor_limit">Sarvam अभी व्यस्त है। थोड़ी देर बाद फिर कोशिश करें।</string>
+    <string name="speech_timeout">समय पर जवाब नहीं मिला। फिर कोशिश करें।</string>
     <string name="speech_too_large">रिकॉर्डिंग या सवाल बहुत लंबा है। छोटे वाक्य का इस्तेमाल करें।</string>
     <string name="speech_bad_response">स्पीच सेवा का जवाब समझ नहीं आया। ब्रिज का संस्करण जाँचें।</string>
     <string name="speech_network">स्पीच सेवा से संपर्क नहीं हो पाया। कनेक्शन जाँचकर फिर कोशिश करें।</string>
-    <string name="speech_playback">सवाल सुनाया नहीं जा सका। ऑडियो सेटिंग जाँचें।</string>
-    <string name="speech_disconnected">स्पीच कनेक्शन टूट गया। सेटिंग में फिर जुड़ें या Android की वॉइस सेवा चुनें।</string>
-    <string name="speech_busy">माइक्रोफ़ोन व्यस्त है। रिकॉर्डिंग वाले दूसरे ऐप बंद करके फिर कोशिश करें।</string>
+    <string name="speech_playback">सवाल सुना नहीं पाए। आवाज़ की सेटिंग जाँचें।</string>
+    <string name="speech_disconnected">कनेक्शन टूट गया। सेटिंग में फिर जोड़ें या Android चुनें।</string>
+    <string name="speech_busy">माइक व्यस्त है। दूसरे रिकॉर्डिंग ऐप बंद करके फिर कोशिश करें।</string>
     <string name="speech_uncertain">जवाब स्पष्ट नहीं था। फिर से जवाब दें या बटन इस्तेमाल करें।</string>
 </resources>

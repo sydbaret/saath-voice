@@ -1,28 +1,5 @@
 package `in`.saath.voice.ui
 
-import android.content.ContextWrapper
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.ActivityResultRegistry
-import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
-import androidx.core.app.ActivityOptionsCompat
-import androidx.core.net.toUri
-import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import `in`.saath.voice.R
 import `in`.saath.voice.accessibility.WhatsAppNavigation
 import `in`.saath.voice.config.SpeechConfiguration
@@ -32,11 +9,39 @@ import `in`.saath.voice.domain.interaction.ConfirmedNavigation
 import `in`.saath.voice.domain.interaction.ContactChoice
 import `in`.saath.voice.domain.interaction.NavigationResult
 import `in`.saath.voice.domain.interaction.PromptOptions
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
+import androidx.core.net.toUri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlinx.coroutines.CompletableDeferred
 
 @RunWith(AndroidJUnit4::class)
 class ConversationUiTest {
@@ -130,6 +135,98 @@ class ConversationUiTest {
                 HomeEvent.Answer(17, Reply.Choose(CommandType.VIDEO_CALL)),
                 HomeEvent.Answer(17, Reply.Repeat), HomeEvent.Stop), events)
         }
+    }
+
+    @Test fun correctionReplacesIdentityAndBusyRepliesCannotAuthorize() {
+        val events = mutableListOf<HomeEvent>()
+        val first = VoicePanel.Confirm("Spoken prompt", options = PromptOptions(
+            revision = 10, person = "First", number = "+12025550123", action = CommandType.VIDEO_CALL,
+            actions = listOf(CommandType.VOICE_CALL)
+        ))
+        val panel = mutableStateOf(first)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        fun button(id: Int) = compose.onNode(hasText(app.getString(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        compose.setContent { SaathTheme { VoiceInteractionPanel(panel = panel.value) { events.add(it) } } }
+        compose.onNode(hasText("Spoken prompt")).assertDoesNotExist()
+        compose.onNode(hasText("First")).assertIsDisplayed()
+        compose.onNode(hasText("+12025550123")).assertIsDisplayed()
+        compose.onNode(hasText(app.getString(R.string.choose_video))).assertIsDisplayed()
+        compose.onNode(hasText(app.getString(R.string.confirm_link_call))).assertIsDisplayed()
+        button(R.string.choose_voice).assertDoesNotExist()
+        button(R.string.change_action).performScrollTo().performClick()
+        button(R.string.open_whatsapp).assertDoesNotExist()
+        button(R.string.choose_voice).performScrollTo().performClick()
+        button(R.string.change_person).performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(HomeEvent.Answer(10, Reply.Choose(CommandType.VOICE_CALL)),
+                HomeEvent.Answer(10, Reply.ChangePerson)), events)
+            panel.value = first.copy(cue = VoicePanel.Cue.TRANSCRIBING,
+                options = first.options.copy(revision = 12, person = "Second", number = null))
+        }
+        compose.onNode(hasText("First")).assertDoesNotExist()
+        compose.onNode(hasText("+12025550123")).assertDoesNotExist()
+        button(R.string.choose_voice).assertDoesNotExist()
+        compose.onNode(hasText("Second")).assertIsDisplayed()
+        compose.onNode(hasText(app.getString(R.string.confirm_manual_call))).assertIsDisplayed()
+        button(R.string.open_whatsapp).performScrollTo().assertIsNotEnabled()
+        button(R.string.repeat_question).assertIsNotEnabled()
+        button(R.string.btn_cancel).assertIsDisplayed().assertIsEnabled()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.runOnIdle { panel.value = panel.value.copy(cue = VoicePanel.Cue.LISTENING) }
+        button(R.string.open_whatsapp).performScrollTo().assertIsEnabled().assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle {
+            assertEquals(3, events.size)
+            assertEquals(HomeEvent.Answer(12, Reply.Confirm), events.last())
+        }
+    }
+
+    @Test fun quickSecondTapOnARecipientCannotOpenWhatsApp() {
+        val events = mutableListOf<HomeEvent>()
+        val panel = mutableStateOf<VoicePanel>(VoicePanel.Clarify("Who?", options = PromptOptions(
+            revision = 71, people = listOf(ContactChoice("id", "Example"))
+        )))
+        val open = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.open_whatsapp)
+        compose.setContent {
+            SaathTheme {
+                VoiceInteractionPanel(panel = panel.value) {
+                    events.add(it)
+                    panel.value = VoicePanel.Confirm("Example", options = PromptOptions(
+                        revision = 72, person = "Example", action = CommandType.OPEN_CHAT
+                    ))
+                }
+            }
+        }
+        compose.onNode(hasText("1. Example") and hasClickAction()).performClick()
+        val approve = compose.onNode(hasText(open) and hasClickAction())
+        approve.assertIsNotEnabled()
+        compose.mainClock.advanceTimeBy(1_000)
+        approve.assertIsEnabled()
+        compose.runOnIdle { assertEquals(listOf(HomeEvent.Answer(71, Reply.Select("id"))), events) }
+    }
+
+    @Test fun longReviewCanBeReadWithTapsWithoutSendingAnAnswer() {
+        val events = mutableListOf<HomeEvent>()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        fun button(id: Int) = compose.onNode(hasText(app.getString(id)) and hasClickAction())
+        val panel = VoicePanel.Confirm("Spoken", options = PromptOptions(
+            revision = 79, person = "নমুনা ".repeat(120), action = CommandType.VIDEO_CALL, number = "+12025550123"
+        ))
+        compose.setContent { SaathTheme { VoiceInteractionPanel(panel = panel) { events.add(it) } } }
+        val more = app.getString(R.string.review_more)
+        var taps = 0
+        while (compose.onAllNodes(hasText(more)).fetchSemanticsNodes().isNotEmpty() && taps < 32) {
+            button(R.string.btn_cancel).assertIsDisplayed()
+            button(R.string.review_more).assertIsDisplayed().performClick()
+            compose.mainClock.advanceTimeBy(1_000)
+            taps++
+        }
+        assertTrue(taps in 1..31)
+        button(R.string.open_whatsapp).assertIsDisplayed()
+        button(R.string.review_top).performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        button(R.string.review_more).assertIsDisplayed()
+        button(R.string.btn_cancel).performClick()
+        compose.runOnIdle { assertEquals(listOf(HomeEvent.Stop), events) }
     }
 
     @Test fun actualAndroidIntentIsCapturedWithoutLaunchingAnyPackage() {

@@ -1,10 +1,23 @@
 <resources>
-    <string name="voice_touch_only">The microphone is off. Use the buttons or repeat the question to try speaking again.</string>
+    <string name="voice_touch_only">Mic off. Tap a choice or repeat the question to speak again.</string>
     <string name="call_type_question">Should I help you make a voice or video call to %1$s?</string>
     <string name="choose_voice">Voice call</string>
     <string name="choose_video">Video call</string>
     <string name="choose_chat">Open chat</string>
     <string name="choose_find">Find</string>
     <string name="change_person">Change person</string>
-    <string name="revise_request">Say a different name or action, or choose below.</string>
+    <string name="revise_request">Listening… Say yes, no or a new name.</string>
+    <string name="section_open">Expanded</string>
+    <string name="section_closed">Collapsed</string>
+    <string name="pick_person">Who did you mean?</string>
+    <string name="pick_action">What would you like to do?</string>
+    <string name="pick_call">Which kind of call?</string>
+    <string name="change_action">Change action</string>
+    <string name="confirm_link_call">WhatsApp gets this number to open the chat. Check the account and start the call yourself.</string>
+    <string name="confirm_manual_call">Choose the person in WhatsApp. Check their details and start the call yourself.</string>
+    <string name="confirm_link_chat">WhatsApp will receive this number. Check the account before continuing.</string>
+    <string name="confirm_manual_chat">Find the person in WhatsApp. Check their details before opening the chat.</string>
+    <string name="permission_recovery">Allow microphone access in app settings to speak to Saath.</string>
+    <string name="review_more">See more</string>
+    <string name="review_top">Top</string>
 </resources>

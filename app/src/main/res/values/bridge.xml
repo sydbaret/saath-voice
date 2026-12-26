@@ -1,15 +1,15 @@
 <resources>
-    <string name="bridge_steps">Choose Saath-bridge.txt from Downloads, then enter the code shown on your computer here. Never enter your API key.</string>
-    <string name="bridge_choose">Choose bridge certificate</string>
-    <string name="bridge_change">Change bridge certificate</string>
-    <string name="bridge_code">8-digit pairing code</string>
-    <string name="bridge_code_error">Code expired or incorrect. Press Enter on the computer for a new code.</string>
-    <string name="bridge_certificate_error">Choose the latest Saath-bridge.txt from your trusted computer.</string>
-    <string name="bridge_missing">Set up the Sarvam key on the computer and restart the bridge.</string>
-    <string name="bridge_old">Start the updated Saath bridge on your computer.</string>
-    <string name="bridge_expired">Session ended. Reconnect with a new code or choose Android speech.</string>
-    <string name="accessibility_optional">Optional. Saath can check the WhatsApp screen after you confirm. You verify the person and start any call.</string>
-    <string name="accessibility_disclosure">Saath can read WhatsApp controls, names and numbers to identify the screen after confirmation. This screen information stays on your phone. Saath cannot press buttons or type. Opening a reviewed number works without this permission. You can turn access off in Android settings.</string>
+    <string name="bridge_steps">In Downloads, choose Saath-bridge.txt from a computer you trust.</string>
+    <string name="bridge_choose">Choose file</string>
+    <string name="bridge_change">Change file</string>
+    <string name="bridge_code">8-digit code</string>
+    <string name="bridge_code_error">Incorrect or expired code. Press Enter on your computer for a new one.</string>
+    <string name="bridge_certificate_error">Could not verify the file. Choose the latest Saath-bridge.txt from your trusted computer.</string>
+    <string name="bridge_missing">Set the Sarvam key on your computer and restart the Saath bridge.</string>
+    <string name="bridge_old">Start the latest Saath bridge on your computer.</string>
+    <string name="bridge_expired">The session ended. Use a new code to reconnect or choose Android speech.</string>
+    <string name="accessibility_optional">Optional. Saath can check the screen after you confirm. You verify the person and start the call.</string>
+    <string name="accessibility_disclosure">After you confirm, Saath can read WhatsApp buttons, names and numbers to identify the screen. This information stays on your phone. Saath cannot press buttons or type. You can open a reviewed number without this access and turn it off in Android settings.</string>
     <string name="accessibility_continue">I agree, open settings</string>
     <string name="speech_paused">Sarvam paused</string>
     <string name="use_android">Use Android speech</string>

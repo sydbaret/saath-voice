@@ -10,7 +10,11 @@ data class PromptOptions(
     val revision: Long = 0,
     val actions: List<CommandType> = emptyList(),
     val people: List<ContactChoice> = emptyList(),
-    val number: String? = null
+    val number: String? = null,
+    // Presentation only. Touch replies still carry a revision and a choice, never an identity to authorize.
+    val person: String? = null,
+    val action: CommandType? = null,
+    val multipleMatches: Boolean = false
 )
 
 /** Parsed fields survive follow-ups. Authorization and provider state deliberately live elsewhere. */

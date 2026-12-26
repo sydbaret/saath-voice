@@ -1,10 +1,10 @@
 <resources>
     <string name="whatsapp_number_label">WhatsApp नंबर (वैकल्पिक)</string>
-    <string name="whatsapp_number_help">बिना स्पेस के +, देश का कोड और नंबर लिखें। जब आप चैट खोलने की पुष्टि करेंगे, तो Saath यह नंबर WhatsApp को देगा। खुद चैट ढूँढने के लिए खाली छोड़ें।</string>
+    <string name="whatsapp_number_help">बिना स्पेस के +, देश का कोड और नंबर लिखें। चैट खोलने की पुष्टि पर WhatsApp को यह नंबर मिलेगा। खुद चैट ढूँढने के लिए खाली छोड़ें।</string>
     <string name="whatsapp_number_invalid">+ के बाद देश का कोड मिलाकर 8 से 15 अंक (0–9) लिखें। पहला अंक 0 नहीं हो सकता।</string>
     <string name="whatsapp_number_taken">यह नंबर किसी और संपर्क में दर्ज है। सहेजने से पहले दोनों संपर्क जाँचें।</string>
     <string name="whatsapp_number_review">WhatsApp नंबर जाँचें</string>
-    <string name="whatsapp_number_confirm">%1$s\n%2$s\n\nक्या आपने जाँच लिया है कि यह इनका ही WhatsApp नंबर है? Saath पता नहीं लगा सकता कि नंबर किसका है।</string>
+    <string name="whatsapp_number_confirm">%1$s\n%2$s\n\nक्या आपने जाँच लिया है कि यह इनका ही WhatsApp नंबर है? Saath नहीं जाँच सकता कि नंबर किसका है।</string>
     <string name="whatsapp_number_remove">%1$s के संपर्क से यह नंबर हटाएँ?\n%2$s\n\nआपको चैट खुद ढूँढनी होगी।</string>
     <string name="whatsapp_number_save">पुष्टि करके सहेजें</string>
     <string name="whatsapp_number_unlink">नंबर हटाएँ</string>

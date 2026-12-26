@@ -1,15 +1,15 @@
 <resources>
-    <string name="bridge_steps">डाउनलोड में Saath-bridge.txt चुनें और कंप्यूटर पर दिख रहा कोड डालें। यहाँ कभी भी अपनी API कुंजी न डालें।</string>
-    <string name="bridge_choose">कंप्यूटर का प्रमाणपत्र चुनें</string>
-    <string name="bridge_change">प्रमाणपत्र बदलें</string>
-    <string name="bridge_code">जोड़ने का 8 अंकों का कोड</string>
+    <string name="bridge_steps">डाउनलोड में अपने भरोसेमंद कंप्यूटर की Saath-bridge.txt फ़ाइल चुनें।</string>
+    <string name="bridge_choose">फ़ाइल चुनें</string>
+    <string name="bridge_change">फ़ाइल बदलें</string>
+    <string name="bridge_code">8 अंकों का कोड</string>
     <string name="bridge_code_error">कोड गलत या पुराना है। नए कोड के लिए कंप्यूटर पर Enter दबाएँ।</string>
-    <string name="bridge_certificate_error">अपने कंप्यूटर की सबसे नई Saath-bridge.txt फ़ाइल चुनें।</string>
-    <string name="bridge_missing">कंप्यूटर पर Sarvam कुंजी डालें और सेवा फिर शुरू करें।</string>
-    <string name="bridge_old">कंप्यूटर पर Saath का नया सर्वर चलाएँ।</string>
-    <string name="bridge_expired">कनेक्शन समाप्त हुआ। नए कोड से फिर जोड़ें या Android की वॉइस सेवा चुनें।</string>
-    <string name="accessibility_optional">वैकल्पिक। आपकी पुष्टि के बाद Saath WhatsApp की स्क्रीन जाँच सकता है। व्यक्ति की जाँच और कॉल आप खुद करेंगे।</string>
-    <string name="accessibility_disclosure">आपकी पुष्टि के बाद स्क्रीन पहचानने के लिए Saath WhatsApp के बटन, नाम और नंबर पढ़ सकता है। स्क्रीन की जानकारी फ़ोन पर रहती है। Saath बटन नहीं दबाता और कुछ नहीं लिखता। जाँचे गए नंबर की चैट इस अनुमति के बिना भी खुल सकती है। आप Android सेटिंग में अनुमति हटा सकते हैं।</string>
+    <string name="bridge_certificate_error">फ़ाइल की जाँच नहीं हो पाई। अपने भरोसेमंद कंप्यूटर की सबसे नई Saath-bridge.txt फ़ाइल चुनें।</string>
+    <string name="bridge_missing">कंप्यूटर पर Sarvam की कुंजी डालें और Saath ब्रिज फिर शुरू करें।</string>
+    <string name="bridge_old">कंप्यूटर पर Saath ब्रिज का नया वर्शन चलाएँ।</string>
+    <string name="bridge_expired">कनेक्शन खत्म हो गया। नए कोड से फिर जोड़ें या Android चुनें।</string>
+    <string name="accessibility_optional">यह ज़रूरी नहीं है। आपकी पुष्टि के बाद Saath स्क्रीन जाँच सकता है। सही व्यक्ति देखकर कॉल आप ही करेंगे।</string>
+    <string name="accessibility_disclosure">आपकी पुष्टि के बाद स्क्रीन पहचानने के लिए Saath WhatsApp के बटन, नाम और नंबर पढ़ सकता है। यह जानकारी फ़ोन पर ही रहती है। Saath बटन नहीं दबा सकता और कुछ लिख नहीं सकता। जाँचे गए नंबर की चैट बिना इस अनुमति के भी खुल सकती है। आप Android की सेटिंग में अनुमति हटा सकते हैं।</string>
     <string name="accessibility_continue">सहमत हूँ, सेटिंग खोलें</string>
     <string name="speech_paused">Sarvam रुका है</string>
     <string name="use_android">Android की वॉइस सेवा चुनें</string>

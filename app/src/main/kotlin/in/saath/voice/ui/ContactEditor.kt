@@ -1,33 +1,33 @@
 package `in`.saath.voice.ui
 
+import `in`.saath.voice.R
+import `in`.saath.voice.domain.interaction.canInteract
 import android.Manifest
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import `in`.saath.voice.R
-import `in`.saath.voice.domain.interaction.canInteract
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class ContactSetupActivity : AppCompatActivity() {
@@ -42,52 +42,13 @@ class ContactSetupActivity : AppCompatActivity() {
                     R.string.dialog_title_edit else R.string.dialog_title_add,
                 back = ::finish, retry = model::reload, save = model::save
             ) { editing ->
-                editing.repairSource?.let { source ->
-                    Text(stringResource(R.string.repair_instructions))
-                    SelectionContainer { Text(source, style = MaterialTheme.typography.bodyMedium) }
-                    editing.replacementConfirmed?.let { confirmed ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                            value = confirmed, enabled = !editing.saving, role = Role.Checkbox,
-                            onValueChange = model::confirmDocumentReplacement
-                        ), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(confirmed, onCheckedChange = null)
-                            Text(stringResource(R.string.replace_import_document))
-                        }
-                    }
-                }
-                ContactForm(state = editing, change = model::change)
-                editing.numberToReview?.let { number ->
-                    val remove = editing.draft.whatsAppNumber.isEmpty()
-                    val message = if (remove) R.string.whatsapp_number_remove else R.string.whatsapp_number_confirm
-                    AlertDialog(
-                        onDismissRequest = { model.reviewNumber(editing, false) },
-                        title = { Text(stringResource(R.string.whatsapp_number_review)) },
-                        text = { ContactReviewText(stringResource(message, editing.draft.exactName.trim(), number)) },
-                        confirmButton = {
-                            Button(onClick = { model.reviewNumber(editing, true) }) {
-                                Text(stringResource(if (remove) R.string.whatsapp_number_unlink else R.string.whatsapp_number_save))
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { model.reviewNumber(editing, false) }) {
-                                Text(stringResource(R.string.btn_cancel))
-                            }
-                        }
-                    )
-                }
-                if (editing.repairSource != null) {
-                    NicknameForm(state = editing, change = model::change, add = model::addNickname,
-                        speak = null, cancel = model::cancelSpeech)
-                }
+                ContactForm(
+                    state = editing, change = model::change, add = model::addNickname,
+                    review = model::reviewNumber, replace = model::confirmDocumentReplacement
+                )
             }
         }
     }
-}
-
-// Keep the decision controls reachable even when a name or transcript fills the dialog.
-@Composable
-internal fun ContactReviewText(text: String) {
-    Column(Modifier.verticalScroll(rememberScrollState())) { Text(text) }
 }
 
 class TeachAnotherNameActivity : AppCompatActivity() {
@@ -115,13 +76,19 @@ class TeachAnotherNameActivity : AppCompatActivity() {
                 back = ::finish, retry = model::reload, save = model::save
             ) { editing ->
                 NicknameForm(
-                    state = editing, change = model::change, add = model::addNickname,
+                    state = editing, change = model::change,
+                    add = { if (model.state.value === editing) model.addNickname(it) },
                     speak = {
-                        if (resumed && canInteract() && model.requestSpeech(test = it)) {
+                        if (resumed && canInteract() && model.state.value === editing && model.requestSpeech(test = it)) {
                             microphone.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     },
-                    cancel = model::cancelSpeech
+                    cancel = model::cancelSpeech,
+                    permissions = {
+                        if (resumed && canInteract() && model.state.value === editing) {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+                        }
+                    }
                 )
             }
         }
@@ -148,7 +115,7 @@ class TeachAnotherNameActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun EditorScreen(
+internal fun EditorScreen(
     modifier: Modifier = Modifier,
     state: EditorState,
     title: Int,
@@ -168,135 +135,310 @@ private fun EditorScreen(
                     return@Page
                 }
                 content(state)
-                state.error?.let {
-                    Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        color = MaterialTheme.colorScheme.error)
-                }
-                Button(
-                    onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    enabled = !state.saving && state.speech !is NicknameSpeech.Review && !state.recording &&
-                        state.replacementConfirmed != false
-                ) { Text(stringResource(if (state.saving) R.string.saving else R.string.btn_save)) }
+                if (state.recording) return@Page
+                if (state.error == R.string.save_failed) EditorError(R.string.save_failed)
+                val focus = LocalFocusManager.current
+                PrimaryAction(
+                    label = stringResource(if (state.saving) R.string.saving else R.string.btn_save),
+                    onClick = { focus.clearFocus(); save() },
+                    enabled = state.editable && state.replacementConfirmed != false
+                )
             }
         }
     }
 }
 
-@Composable
-private fun ContactForm(
-    modifier: Modifier = Modifier,
-    state: EditorState.Editing,
-    change: (ContactDraft) -> Unit
-) {
-    val draft = state.draft
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(stringResource(R.string.contact_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stringResource(R.string.contact_storage_notice), style = MaterialTheme.typography.bodyMedium)
-        OutlinedTextField(
-            draft.exactName, { change(draft.copy(exactName = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = !state.saving, isError = state.error == R.string.err_exact_name_required,
-            label = { Text(stringResource(R.string.hint_exact_name)) }
-        )
-        OutlinedTextField(
-            draft.spokenName, { change(draft.copy(spokenName = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = !state.saving, label = { Text(stringResource(R.string.hint_spoken_name)) }
-        )
-        OutlinedTextField(
-            draft.hindi, { change(draft.copy(hindi = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = !state.saving, label = { Text(stringResource(R.string.hint_hindi_pron)) }
-        )
-        OutlinedTextField(
-            draft.bengali, { change(draft.copy(bengali = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = !state.saving, label = { Text(stringResource(R.string.hint_bengali_pron)) }
-        )
-        OutlinedTextField(
-            draft.languageVariations, { change(draft.copy(languageVariations = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = !state.saving, label = { Text(stringResource(R.string.hint_language_variations)) },
-            supportingText = { Text(stringResource(R.string.pronunciation_help)) }
-        )
-        draft.reviewVariations?.let { reviewed ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                value = reviewed, enabled = !state.saving, role = Role.Checkbox,
-                onValueChange = { change(draft.copy(reviewVariations = it)) }
-            ), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(reviewed, onCheckedChange = null)
-                Text(stringResource(R.string.review_pronunciations))
-            }
-        }
-        OutlinedTextField(
-            draft.whatsAppNumber, { change(draft.copy(whatsAppNumber = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = !state.saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            isError = state.error == R.string.whatsapp_number_invalid || state.error == R.string.whatsapp_number_taken,
-            label = { Text(stringResource(R.string.whatsapp_number_label)) },
-            supportingText = { Text(stringResource(R.string.whatsapp_number_help)) }
-        )
-    }
-}
+private val EditorState.Editing.editable get() =
+    !saving && !recording && speech !is NicknameSpeech.Review && numberToReview == null
 
 @Composable
-private fun NicknameForm(
+internal fun ContactForm(
     modifier: Modifier = Modifier,
     state: EditorState.Editing,
     change: (ContactDraft) -> Unit,
     add: (String) -> Unit,
-    speak: ((Boolean) -> Unit)?,
-    cancel: () -> Unit
+    review: (EditorState.Editing, Boolean) -> Unit,
+    replace: (Boolean) -> Unit
 ) {
     val draft = state.draft
-    val enabled = !state.saving && !state.recording && state.speech !is NicknameSpeech.Review
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(draft.exactName, style = MaterialTheme.typography.headlineSmall)
-        OutlinedTextField(
-            draft.relationship, { change(draft.copy(relationship = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = enabled, label = { Text(stringResource(R.string.relationship_label)) }
-        )
-        Text(stringResource(R.string.nicknames), style = MaterialTheme.typography.titleLarge)
-        draft.nicknames.forEach { nickname ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(nickname, Modifier.weight(1f))
-                val removeLabel = stringResource(R.string.remove_named, nickname, draft.exactName)
-                TextButton(enabled = enabled, modifier = Modifier.semantics { contentDescription = removeLabel },
-                    onClick = { change(draft.copy(nicknames = draft.nicknames - nickname)) }) {
-                    Text(stringResource(R.string.remove_nickname))
+    var pronunciation by rememberSaveable { mutableStateOf(draft.reviewVariations == false) }
+    var aliases by rememberSaveable { mutableStateOf(draft.newNickname.isNotEmpty()) }
+    var privacy by rememberSaveable { mutableStateOf(false) }
+    var nameFocused by remember { mutableStateOf(false) }
+    var phoneFocused by remember { mutableStateOf(false) }
+    // A conflict can come from any taught term. Show the candidate fields without
+    // attributing it to a particular one or duplicating the directory's validation.
+    LaunchedEffect(state.error) {
+        when (state.error) {
+            R.string.review_required -> pronunciation = true
+            R.string.nickname_required -> aliases = true
+            R.string.nickname_conflict -> {
+                if (listOf(draft.spokenName, draft.hindi, draft.bengali, draft.languageVariations)
+                        .any { it.isNotEmpty() }) pronunciation = true
+                if (draft.newNickname.isNotEmpty() || draft.nicknames.isNotEmpty()) aliases = true
+            }
+        }
+    }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.medium)) {
+        state.repairSource?.let { source ->
+            Text(stringResource(R.string.repair_instructions))
+            SelectionContainer { Text(source, style = MaterialTheme.typography.bodyMedium) }
+        }
+        if (state.error == R.string.nickname_conflict) EditorError(R.string.nickname_conflict)
+        EditorField(
+            label = R.string.hint_exact_name, value = draft.exactName, enabled = state.editable,
+            modifier = Modifier.onFocusChanged { nameFocused = it.isFocused },
+            next = true, invalid = state.error == R.string.err_exact_name_required
+        ) { change(draft.copy(exactName = it)) }
+        if (state.error == R.string.err_exact_name_required) EditorError(state.error)
+        else if (nameFocused) EditorHelp(R.string.contact_help)
+
+        val phoneError = state.error?.takeIf {
+            it == R.string.whatsapp_number_invalid || it == R.string.whatsapp_number_taken
+        }
+        EditorField(
+            label = R.string.whatsapp_number_label, value = draft.whatsAppNumber, enabled = state.editable,
+            modifier = Modifier.onFocusChanged { phoneFocused = it.isFocused },
+            phone = true, invalid = phoneError != null
+        ) { change(draft.copy(whatsAppNumber = it)) }
+        if (phoneError != null) EditorError(phoneError)
+        else if (phoneFocused || draft.whatsAppNumber.isNotEmpty()) EditorHelp(R.string.whatsapp_number_help)
+
+        Disclosure(stringResource(R.string.editor_pronunciation), pronunciation, { pronunciation = !pronunciation }) {
+            EditorField(R.string.hint_spoken_name, draft.spokenName, state.editable, next = true) {
+                change(draft.copy(spokenName = it))
+            }
+            EditorField(R.string.hint_hindi_pron, draft.hindi, state.editable, next = true) {
+                change(draft.copy(hindi = it))
+            }
+            EditorField(R.string.hint_bengali_pron, draft.bengali, state.editable, next = true) {
+                change(draft.copy(bengali = it))
+            }
+            EditorField(R.string.hint_language_variations, draft.languageVariations, state.editable) {
+                change(draft.copy(languageVariations = it))
+            }
+            EditorHelp(R.string.pronunciation_help)
+            if (state.error == R.string.review_required) EditorError(state.error)
+            draft.reviewVariations?.let { reviewed ->
+                ReviewCheck(R.string.review_pronunciations, reviewed, state.editable) {
+                    change(draft.copy(reviewVariations = it))
                 }
             }
         }
-        OutlinedTextField(
-            draft.newNickname, { change(draft.copy(newNickname = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = enabled, label = { Text(stringResource(R.string.nickname_label)) }
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(enabled = enabled, onClick = { add(draft.newNickname) }) {
-                Text(stringResource(R.string.nickname_add))
-            }
-            if (speak != null) {
-                OutlinedButton(enabled = enabled, onClick = { speak(false) }) { Text(stringResource(R.string.nickname_speak)) }
-                TextButton(enabled = enabled && draft.nicknames.isNotEmpty(), onClick = { speak(true) }) {
-                    Text(stringResource(R.string.nickname_test))
+        Relationship(state, change)
+        Disclosure(stringResource(R.string.nicknames), aliases, { aliases = !aliases }) {
+            NicknameFields(state, change, add)
+        }
+        Disclosure(stringResource(R.string.editor_privacy), privacy, { privacy = !privacy }) {
+            EditorHelp(R.string.contact_storage_notice)
+        }
+        state.replacementConfirmed?.let { confirmed ->
+            ReviewCheck(R.string.replace_import_document, confirmed, state.editable, replace)
+        }
+    }
+
+    state.numberToReview?.let { number ->
+        val remove = draft.whatsAppNumber.isEmpty()
+        val message = if (remove) R.string.whatsapp_number_remove else R.string.whatsapp_number_confirm
+        DecisionDialog(
+            title = R.string.whatsapp_number_review,
+            action = if (remove) R.string.whatsapp_number_unlink else R.string.whatsapp_number_save,
+            destructive = remove, confirm = { review(state, true) }, dismiss = { review(state, false) }
+        ) {
+            Text(stringResource(message, draft.exactName.trim(), number))
+        }
+    }
+}
+
+@Composable
+private fun Relationship(state: EditorState.Editing, change: (ContactDraft) -> Unit) {
+    val draft = state.draft
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.error) {
+        if (state.error == R.string.nickname_conflict && draft.relationship.isNotEmpty()) expanded = true
+    }
+    Disclosure(stringResource(R.string.editor_relationship), expanded, { expanded = !expanded }) {
+        EditorField(R.string.relationship_label, draft.relationship, state.editable) {
+            change(draft.copy(relationship = it))
+        }
+    }
+}
+
+@Composable
+internal fun NicknameForm(
+    modifier: Modifier = Modifier,
+    state: EditorState.Editing,
+    change: (ContactDraft) -> Unit,
+    add: (String) -> Unit,
+    speak: (Boolean) -> Unit,
+    cancel: () -> Unit,
+    permissions: () -> Unit = {}
+) {
+    val draft = state.draft
+    val pending = state.speech
+    if (pending is NicknameSpeech.Active) {
+        NicknameListening(pending, cancel)
+        return
+    }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.regular)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SaathSize.medium)) {
+            PersonAvatar(draft.exactName)
+            Text(draft.exactName, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        }
+        when (val error = state.error) {
+            R.string.widget_permission_missing, R.string.str_microphone_required -> {
+                EditorError(R.string.permission_recovery)
+                TextButton(onClick = permissions, modifier = Modifier.heightIn(min = SaathSize.touch)) {
+                    Text(stringResource(R.string.btn_settings))
                 }
             }
+            null, R.string.nickname_required, R.string.save_failed -> Unit
+            else -> EditorError(error)
         }
-        when (val pending = state.speech) {
-            is NicknameSpeech.Active -> {
-                Text(stringResource(when (pending) {
-                    NicknameSpeech.Starting -> R.string.ui_loading
-                    NicknameSpeech.Listening -> R.string.voice_state_listening
-                    NicknameSpeech.Transcribing -> R.string.transcribing
-                }), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                TextButton(onClick = cancel) { Text(stringResource(R.string.voice_stop_label)) }
-            }
-            is NicknameSpeech.Test -> Text(
+        if (pending is NicknameSpeech.Test) {
+            Text(
                 stringResource(if (pending.match) R.string.nickname_match else R.string.nickname_no_match, pending.text),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = if (pending.match) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
             )
-            is NicknameSpeech.Review -> AlertDialog(
-                onDismissRequest = cancel,
-                title = { Text(stringResource(R.string.nickname_add)) }, text = { ContactReviewText(pending.text) },
-                confirmButton = { Button(onClick = { add(pending.text) }) { Text(stringResource(R.string.btn_yes)) } },
-                dismissButton = { TextButton(onClick = cancel) { Text(stringResource(R.string.btn_cancel)) } }
-            )
-            null -> Unit
         }
+        NicknameFields(state, change, add, speak)
+        Relationship(state, change)
+        if (pending is NicknameSpeech.Review) {
+            DecisionDialog(
+                title = R.string.voice_state_understanding, action = R.string.nickname_add,
+                confirm = { add(pending.text) }, dismiss = cancel
+            ) { Text(stringResource(R.string.editor_review_nickname, pending.text, draft.exactName)) }
+        }
+    }
+}
+
+@Composable
+private fun NicknameFields(
+    state: EditorState.Editing,
+    change: (ContactDraft) -> Unit,
+    add: (String) -> Unit,
+    speak: ((Boolean) -> Unit)? = null
+) {
+    val draft = state.draft
+    val focus = LocalFocusManager.current
+    val enabled = state.editable
+    EditorField(R.string.nickname_label, draft.newNickname, enabled, invalid = state.error == R.string.nickname_required) {
+        change(draft.copy(newNickname = it))
+    }
+    if (state.error == R.string.nickname_required) EditorError(state.error)
+    val button = Modifier.heightIn(min = SaathSize.touch)
+    val canAdd = enabled && draft.newNickname.isNotBlank()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(SaathSize.small)) {
+        FilledTonalButton(
+            enabled = canAdd, modifier = if (canAdd) button.pressFeedback() else button,
+            onClick = { focus.clearFocus(); add(draft.newNickname) }
+        ) { Text(stringResource(R.string.nickname_add)) }
+        if (speak != null) {
+            TextButton(
+                enabled = enabled, modifier = if (enabled) button.pressFeedback() else button,
+                onClick = { focus.clearFocus(); speak(false) }
+            ) {
+                HomeGlyph(HomeAction.Speak, Modifier.size(SaathSize.icon))
+                Spacer(Modifier.width(SaathSize.small))
+                Text(stringResource(R.string.nickname_speak))
+            }
+        }
+    }
+    var removing by remember(draft) { mutableStateOf<String?>(null) }
+    draft.nicknames.forEach { nickname ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(nickname, Modifier.weight(1f))
+            val label = stringResource(R.string.remove_named, nickname, draft.exactName)
+            TextButton(
+                enabled = enabled, onClick = { removing = nickname },
+                modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback().semantics { contentDescription = label }
+            ) { Text(stringResource(R.string.remove_nickname)) }
+        }
+    }
+    removing?.let { nickname ->
+        DecisionDialog(
+            title = R.string.nicknames, action = R.string.remove_nickname, destructive = true,
+            confirm = { removing = null; change(draft.copy(nicknames = draft.nicknames - nickname)) },
+            dismiss = { removing = null }
+        ) { Text(stringResource(R.string.editor_remove_nickname, nickname, draft.exactName)) }
+    }
+    if (speak != null && draft.nicknames.isNotEmpty()) {
+        TextButton(
+            enabled = enabled, modifier = if (enabled) button.pressFeedback() else button,
+            onClick = { focus.clearFocus(); speak(true) }
+        ) { Text(stringResource(R.string.nickname_test)) }
+    }
+}
+
+@Composable
+private fun NicknameListening(pending: NicknameSpeech.Active, cancel: () -> Unit) {
+    val target = remember { BringIntoViewRequester() }
+    Column(
+        Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(SaathSize.regular)
+    ) {
+        if (pending == NicknameSpeech.Listening) ListeningCue()
+        else LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text(
+            stringResource(when (pending) {
+                NicknameSpeech.Starting -> R.string.ui_loading
+                NicknameSpeech.Listening -> R.string.voice_state_listening
+                NicknameSpeech.Transcribing -> R.string.transcribing
+            }),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleLarge
+        )
+        PrimaryAction(stringResource(R.string.voice_stop_label), cancel, Modifier.bringIntoViewRequester(target))
+    }
+    LaunchedEffect(pending) { target.bringIntoView() }
+}
+
+@Composable
+private fun EditorField(
+    label: Int,
+    value: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    invalid: Boolean = false,
+    phone: Boolean = false,
+    next: Boolean = false,
+    update: (String) -> Unit
+) {
+    SaathField(
+        value, update, label, modifier, enabled = enabled, isError = invalid,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (phone) KeyboardType.Phone else KeyboardType.Text,
+            imeAction = if (next) ImeAction.Next else ImeAction.Done
+        )
+    )
+}
+
+@Composable
+private fun EditorHelp(message: Int) {
+    Text(stringResource(message), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun EditorError(message: Int) {
+    val target = remember { BringIntoViewRequester() }
+    Text(
+        stringResource(message), Modifier.bringIntoViewRequester(target).semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error
+    )
+    LaunchedEffect(message) { target.bringIntoView() }
+}
+
+@Composable
+private fun ReviewCheck(label: Int, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = SaathSize.touch).pressFeedback().toggleable(
+            value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange
+        ),
+        horizontalArrangement = Arrangement.spacedBy(SaathSize.medium),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked, enabled = enabled, onCheckedChange = null)
+        Text(stringResource(label), Modifier.weight(1f))
     }
 }
 
@@ -305,7 +447,9 @@ private fun NicknameForm(
 private fun ContactEditorPreview() {
     SaathTheme {
         EditorScreen(state = EditorState.Editing(ContactDraft()), title = R.string.dialog_title_add,
-            back = {}, retry = {}, save = {}) { ContactForm(state = it, change = {}) }
+            back = {}, retry = {}, save = {}) {
+            ContactForm(state = it, change = {}, add = {}, review = { _, _ -> }, replace = {})
+        }
     }
 }
 

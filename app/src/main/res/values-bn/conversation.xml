@@ -1,10 +1,23 @@
 <resources>
-    <string name="voice_touch_only">মাইক বন্ধ আছে। বোতাম টিপে বেছে নিন। আবার বলতে চাইলে প্রশ্নটি আর একবার শুনুন।</string>
+    <string name="voice_touch_only">মাইক বন্ধ। বোতাম চাপুন বা আবার বলতে প্রশ্নটি ফের শুনুন।</string>
     <string name="call_type_question">%1$s-কে ভয়েস কল না ভিডিও কল করতে চান?</string>
     <string name="choose_voice">ভয়েস কল</string>
     <string name="choose_video">ভিডিও কল</string>
     <string name="choose_chat">চ্যাট খুলুন</string>
     <string name="choose_find">খুঁজুন</string>
     <string name="change_person">ব্যক্তি বদলান</string>
-    <string name="revise_request">অন্য নাম বা কাজ বলুন অথবা নিচে বেছে নিন।</string>
+    <string name="revise_request">শুনছি… হ্যাঁ, না বা অন্য নাম বলুন।</string>
+    <string name="section_open">খোলা আছে</string>
+    <string name="section_closed">বন্ধ আছে</string>
+    <string name="pick_person">কার সঙ্গে কথা বলতে চান?</string>
+    <string name="pick_action">কী করতে চান?</string>
+    <string name="pick_call">কী ধরনের কল করবেন?</string>
+    <string name="change_action">কাজ বদলান</string>
+    <string name="confirm_link_call">চ্যাট খুলতে নম্বরটি WhatsApp-এ যাবে। অ্যাকাউন্ট মিলিয়ে নিজে কল শুরু করুন।</string>
+    <string name="confirm_manual_call">WhatsApp-এ সঠিক ব্যক্তিকে বেছে নিন। পরিচয় মিলিয়ে নিজে কল শুরু করুন।</string>
+    <string name="confirm_link_chat">এই নম্বরটি WhatsApp-এ যাবে। এগোনোর আগে অ্যাকাউন্ট মিলিয়ে নিন।</string>
+    <string name="confirm_manual_chat">WhatsApp-এ নাম খুঁজুন। পরিচয় মিলিয়ে নিজে চ্যাট খুলুন।</string>
+    <string name="permission_recovery">কথা বলতে অ্যাপের সেটিংসে মাইক ব্যবহারের অনুমতি দিন।</string>
+    <string name="review_more">আরও দেখুন</string>
+    <string name="review_top">উপরে যান</string>
 </resources>

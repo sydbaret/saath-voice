@@ -23,11 +23,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+// The main action must not switch from Add to Speak under the user's finger during startup.
+internal enum class HomeDirectory { Loading, Empty, Saved, Failed }
+
 internal data class HomeState(
     val language: Language,
     val backend: BackendState,
     val voice: VoicePanel? = null,
-    val hasContacts: Boolean = false
+    val directory: HomeDirectory = HomeDirectory.Loading
 )
 
 internal sealed interface VoicePanel {
@@ -106,8 +109,11 @@ internal class HomeViewModel(
     fun refreshLanguage() {
         mutableState.update { it.copy(language = languages.current) }
         if (directory?.isActive != true) directory = viewModelScope.launch {
-            contacts.contacts.catch { mutableState.update { it.copy(hasContacts = false) } }
-                .collect { people -> mutableState.update { it.copy(hasContacts = people.isNotEmpty()) } }
+            contacts.contacts.catch { mutableState.update { it.copy(directory = HomeDirectory.Failed) } }
+                .collect { people ->
+                    val status = if (people.isEmpty()) HomeDirectory.Empty else HomeDirectory.Saved
+                    mutableState.update { it.copy(directory = status) }
+                }
         }
     }
 

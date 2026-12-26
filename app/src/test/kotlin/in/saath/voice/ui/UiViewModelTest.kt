@@ -405,12 +405,27 @@ class UiViewModelTest {
         assertEquals("Recovered", people.loadAll().single().exactName)
     }
 
+    @Test fun homeWaitsForTheDirectoryBeforeOfferingSetupAndCanRecoverAfterReadFailure() = runTest {
+        val repository = mock(ContactRepository::class.java)
+        `when`(repository.contacts).thenReturn(kotlinx.coroutines.flow.flow { throw java.io.IOException() })
+        val vm = HomeViewModel(language, repository, backend, voice)
+        assertEquals(HomeDirectory.Loading, vm.state.value.directory)
+        vm.refreshLanguage()
+        assertEquals(HomeDirectory.Failed, vm.state.value.directory)
+        people.snapshots.value = listOf(Contact("Synthetic"))
+        `when`(repository.contacts).thenReturn(people.contacts)
+        vm.refreshLanguage()
+        assertEquals(HomeDirectory.Saved, vm.state.value.directory)
+        people.snapshots.value = emptyList()
+        assertEquals(HomeDirectory.Empty, vm.state.value.directory)
+    }
+
     @Test fun replyCaptureAndExplicitRecoveryAreDistinctFromApproval() = runTest {
         val vm = HomeViewModel(language, people, backend, voice)
         vm.refreshLanguage()
-        assertFalse(vm.state.value.hasContacts)
+        assertEquals(HomeDirectory.Empty, vm.state.value.directory)
         people.save(Contact("A"))
-        assertTrue(vm.state.value.hasContacts)
+        assertEquals(HomeDirectory.Saved, vm.state.value.directory)
         vm.start(true)
         vm.onConfirmation("Open?")
         vm.onReplyListening()

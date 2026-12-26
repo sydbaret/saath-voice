@@ -1,6 +1,6 @@
 package `in`.saath.voice.domain.interaction
 
-enum class Recovery { RETRY, ADD_CONTACT, CHOOSE_CONTACT }
+enum class Recovery { RETRY, ADD_CONTACT, CHOOSE_CONTACT, SETTINGS, PERMISSIONS }
 
 fun interface ElapsedClock {
     fun nowMs(): Long

@@ -1,0 +1,6 @@
+<resources>
+    <string name="directory_clear_search">খোঁজার লেখা মুছুন</string>
+    <string name="directory_more">পরিচিতদের তালিকার বিকল্প</string>
+    <string name="directory_more_person">%1$s-এর আরও বিকল্প</string>
+    <string name="directory_repairs_kept">যে পুরনো তথ্য এখনও যাচাই করেননি, তা এই ফোনে থাকবে।</string>
+</resources>

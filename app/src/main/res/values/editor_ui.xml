@@ -1,0 +1,7 @@
+<resources>
+    <string name="editor_pronunciation">How to say the name</string>
+    <string name="editor_relationship">Relationship</string>
+    <string name="editor_privacy">Storage and privacy</string>
+    <string name="editor_review_nickname">Add “%1$s” as a nickname for %2$s?</string>
+    <string name="editor_remove_nickname">Remove “%1$s” from the nicknames for %2$s?</string>
+</resources>

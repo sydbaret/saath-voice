@@ -115,6 +115,16 @@ class InterruptionTest {
         main.idle()
     }
 
+    @Test fun missingProviderOffersSettingsWithoutStartingAFallbackSession() {
+        home.start(true)
+        main.idle()
+        listeners.single().onFailure(SpeechFailure.UNAVAILABLE)
+        main.idle()
+        assertEquals(Recovery.SETTINGS, (home.state.value.voice as VoicePanel.Error).recovery)
+        assertEquals(1, listeners.size)
+        assertTrue(launches.isEmpty())
+    }
+
     @Test fun sleepingPastPermissionDeadlineCannotStartTheMicrophoneOnWake() {
         assertTrue(home.requestPermission())
         ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(31))
@@ -177,10 +187,17 @@ class InterruptionTest {
         read()
         say("second")
         val find = home.state.value.voice as VoicePanel.Confirm
+        assertTrue(list.options.multipleMatches)
+        assertEquals(other.exactName, list.options.people.last().label)
         assertEquals(other.whatsAppNumber, find.options.number)
+        assertEquals(other.exactName, find.options.person)
+        assertEquals(CommandType.FIND, find.options.action)
+        assertFalse(find.prompt.contains(other.whatsAppNumber!!))
         home.answer(find.options.revision, Reply.Choose(CommandType.VIDEO_CALL))
         val video = home.state.value.voice as VoicePanel.Confirm
         assertEquals(other.whatsAppNumber, video.options.number)
+        assertEquals(other.exactName, video.options.person)
+        assertEquals(CommandType.VIDEO_CALL, video.options.action)
         assertNotEquals(find.options.revision, video.options.revision)
         assertFalse(CommandType.VIDEO_CALL in video.options.actions)
         home.answer(find.options.revision, Reply.Confirm)

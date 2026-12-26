@@ -41,8 +41,19 @@ internal class ConversationPrompts(private val strings: Context, private val con
             Conversation.Question.PERSON -> directory
             else -> emptyList()
         }
-        return PromptOptions(revision, draft.availableActions(),
-            choices.map { ContactChoice(it.id, label(it), it.whatsAppNumber) }, draft.person?.whatsAppNumber)
+        return PromptOptions(
+            revision, draft.availableActions(),
+            choices.map { ContactChoice(it.id, displayName(it), it.whatsAppNumber) },
+            number = draft.person?.whatsAppNumber,
+            person = draft.person?.let(::displayName),
+            action = draft.action,
+            multipleMatches = draft.question == Conversation.Question.CHOICE
+        )
+    }
+
+    // The full reviewed number has its own line on screen. Keep the spoken suffix in label().
+    private fun displayName(contact: Contact): String {
+        return if (contact.whatsAppNumber != null) contact.exactName else label(contact)
     }
 
     private fun label(contact: Contact): String {

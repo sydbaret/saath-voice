@@ -1,10 +1,10 @@
 <resources>
     <string name="whatsapp_number_label">WhatsApp number (optional)</string>
-    <string name="whatsapp_number_help">Enter +, country code and number without spaces. Saath gives WhatsApp the number when you confirm opening a chat. Leave blank to find the chat yourself.</string>
+    <string name="whatsapp_number_help">Enter +, country code and number without spaces. WhatsApp gets this number when you confirm a chat. Leave blank to find the chat yourself.</string>
     <string name="whatsapp_number_invalid">Use + followed by 8–15 digits (0–9) including the country code. The first digit cannot be 0.</string>
     <string name="whatsapp_number_taken">Another contact already has this number. Check both contacts before saving.</string>
     <string name="whatsapp_number_review">Check the WhatsApp number</string>
-    <string name="whatsapp_number_confirm">%1$s\n%2$s\n\nHave you checked that this is their WhatsApp number? Saath cannot verify who owns it.</string>
+    <string name="whatsapp_number_confirm">%1$s\n%2$s\n\nHave you checked this is their WhatsApp number? Saath can’t verify who owns it.</string>
     <string name="whatsapp_number_remove">Remove this number from %1$s?\n%2$s\n\nYou will need to find the chat yourself.</string>
     <string name="whatsapp_number_save">Confirm and save</string>
     <string name="whatsapp_number_unlink">Remove number</string>

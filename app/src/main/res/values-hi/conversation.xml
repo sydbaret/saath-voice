@@ -1,10 +1,23 @@
 <resources>
-    <string name="voice_touch_only">माइक बंद है। बटन से चुनें। फिर से बोलने के लिए सवाल दोहराएँ।</string>
+    <string name="voice_touch_only">माइक बंद है। बटन चुनें या फिर से बोलने के लिए सवाल दोहराएँ।</string>
     <string name="call_type_question">%1$s के लिए वॉइस कॉल या वीडियो कॉल?</string>
     <string name="choose_voice">वॉइस कॉल</string>
     <string name="choose_video">वीडियो कॉल</string>
     <string name="choose_chat">चैट खोलें</string>
     <string name="choose_find">खोजें</string>
     <string name="change_person">व्यक्ति बदलें</string>
-    <string name="revise_request">दूसरा नाम या काम बोलें, या नीचे चुनें।</string>
+    <string name="revise_request">सुन रहे हैं… हाँ, नहीं या दूसरा नाम बोलें।</string>
+    <string name="section_open">खुला है</string>
+    <string name="section_closed">बंद है</string>
+    <string name="pick_person">किससे बात करनी है?</string>
+    <string name="pick_action">क्या करना है?</string>
+    <string name="pick_call">कौन सी कॉल करें?</string>
+    <string name="change_action">काम बदलें</string>
+    <string name="confirm_link_call">चैट खोलने के लिए नंबर WhatsApp को जाएगा। खाता जाँचकर कॉल खुद शुरू करें।</string>
+    <string name="confirm_manual_call">WhatsApp में व्यक्ति चुनें। पहचान जाँचकर कॉल खुद शुरू करें।</string>
+    <string name="confirm_link_chat">यह नंबर WhatsApp को जाएगा। आगे बढ़ने से पहले खाता जाँचें।</string>
+    <string name="confirm_manual_chat">WhatsApp में व्यक्ति खोजें। पहचान जाँचकर चैट खुद खोलें।</string>
+    <string name="permission_recovery">बोलने के लिए ऐप की सेटिंग में माइक्रोफ़ोन की अनुमति दें।</string>
+    <string name="review_more">और देखें</string>
+    <string name="review_top">ऊपर जाएँ</string>
 </resources>
