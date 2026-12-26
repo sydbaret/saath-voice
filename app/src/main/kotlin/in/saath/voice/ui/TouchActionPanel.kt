@@ -26,7 +26,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun TouchActionPanel(person: Contact, onAction: (CommandType) -> Unit, onCancel: () -> Unit, onLanguage: () -> Unit) {
+internal fun TouchActionPanel(person: Contact, detail: String? = null, onAction: (CommandType) -> Unit, onCancel: () -> Unit, onLanguage: () -> Unit) {
     ReviewScreen(onCancel) {
         TextButton(onClick = onLanguage, modifier = Modifier.align(Alignment.Start).heightIn(min = 48.dp)) {
             Text(stringResource(R.string.btn_language), color = SaathInk.subtle)
@@ -34,7 +34,7 @@ internal fun TouchActionPanel(person: Contact, onAction: (CommandType) -> Unit, 
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
-            Identity(person.exactName, person.whatsAppNumber, person.portrait)
+            Identity(person.exactName, person.whatsAppNumber ?: detail, person.portrait)
             Spacer(Modifier.height(36.dp))
             listOf(CommandType.VOICE_CALL, CommandType.VIDEO_CALL, CommandType.OPEN_CHAT, CommandType.CHOOSE_PHOTO)
                 .forEach { type -> ActionRow(type) { onAction(type) } }

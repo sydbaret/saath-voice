@@ -8,6 +8,8 @@ import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.domain.ContactRepository
 import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.adapter.ContactHint
+import `in`.saath.voice.adapter.contactHints
 import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.domain.interaction.PromptOptions
 import `in`.saath.voice.domain.interaction.ElapsedClock
@@ -41,7 +43,8 @@ internal data class HomeState(
     val voice: VoicePanel? = null,
     val directory: HomeDirectory = HomeDirectory.Loading,
     val selectedPerson: Contact? = null,
-    val photoPreview: PhotoPreview? = null
+    val photoPreview: PhotoPreview? = null,
+    val contactHints: Map<String, ContactHint> = emptyMap()
 )
 
 internal sealed interface VoicePanel {
@@ -51,6 +54,7 @@ internal sealed interface VoicePanel {
     data object Acting : VoicePanel
     data object PermissionDenied : VoicePanel
     data object Unavailable : VoicePanel
+    data object ContactChanged : VoicePanel
     data class Understanding(val transcript: String) : VoicePanel
     sealed interface Question : VoicePanel {
         val prompt: String
@@ -71,12 +75,13 @@ internal sealed interface VoicePanel {
     data class Error(val reason: String, val recovery: Recovery = Recovery.RETRY) : VoicePanel
 
     val finished: Boolean
-        get() = this is Success || this is Error || this == PermissionDenied || this == Unavailable
+        get() = this is Success || this is Error || this == PermissionDenied || this == Unavailable || this == ContactChanged
 }
 
 internal sealed interface Reply {
     data object Confirm : Reply
     data object Repeat : Reply
+    data object UseTouch : Reply
     data object ChangePerson : Reply
     data class Choose(val type: CommandType) : Reply
     data class Select(val id: String) : Reply
@@ -136,7 +141,8 @@ internal class HomeViewModel(
             contacts.contacts.catch { mutableState.update { it.copy(directory = HomeDirectory.Failed) } }
                 .collect { people ->
                     val status = if (people.isEmpty()) HomeDirectory.Empty else HomeDirectory.Saved
-                    mutableState.update { it.copy(directory = status) }
+                    val hints = people.contactHints()
+                    mutableState.update { it.copy(directory = status, contactHints = hints) }
                 }
         }
     }
@@ -200,6 +206,7 @@ internal class HomeViewModel(
         when (action) {
             Reply.Confirm -> confirm()
             Reply.Repeat -> repeatPrompt()
+            Reply.UseTouch -> voice.useTouch()
             Reply.ChangePerson -> voice.changeRecipient()
             is Reply.Choose -> voice.chooseAction(action.type)
             is Reply.Select -> selectContact(action.id)
@@ -227,8 +234,9 @@ internal class HomeViewModel(
         show(null)
     }
 
-    fun foregroundLost() {
+    fun foregroundLost(choosingPhoto: Boolean = false) {
         clearPermission()
+        if (!choosingPhoto && state.value.selectedPerson != null) dismissPhotoPreview()
         when (state.value.voice) {
             VoicePanel.Loading, VoicePanel.Listening, VoicePanel.Transcribing,
             is VoicePanel.Understanding, is VoicePanel.Clarify, is VoicePanel.Confirm -> dismiss()
@@ -239,13 +247,18 @@ internal class HomeViewModel(
 
     fun touchSelectPerson(personId: String) {
         if (!canStart()) return
-        val person = contacts.loadAll().singleOrNull { it.id == personId } ?: return
+        val person = contacts.loadAll().singleOrNull { it.id == personId }
+            ?: return onRecoveryChangedContact()
         mutableState.update { it.copy(selectedPerson = person, voice = null) }
     }
 
-    fun touchSelectAction(action: CommandType) {
-        val person = state.value.selectedPerson ?: return
-        if (state.value.photoPreview != null || state.value.voice != null) return
+    private fun onRecoveryChangedContact() {
+        mutableState.update { it.copy(selectedPerson = null, voice = VoicePanel.ContactChanged) }
+    }
+
+    fun touchSelectAction(person: Contact, action: CommandType) {
+        val current = state.value
+        if (person !== current.selectedPerson || current.photoPreview != null || current.voice != null) return
         mutableState.update { it.copy(selectedPerson = null) }
         voice.review(person, action)
     }
@@ -255,20 +268,15 @@ internal class HomeViewModel(
         mutableState.update { it.copy(selectedPerson = person, voice = null) }
     }
 
-    fun touchSelectPhoto(personId: String): Boolean {
-        val person = contacts.loadAll().singleOrNull { it.id == personId }
-        val previous = state.value.selectedPerson
-        if (previous != null && previous != person) {
-            touchCancel()
+    fun touchSelectPhoto(person: Contact): Boolean {
+        val current = state.value
+        if (person !== current.selectedPerson || current.photoPreview != null || current.voice != null) return false
+        if (contacts.loadAll().singleOrNull { it.id == person.id } != person) {
+            onRecoveryChangedContact()
             return false
         }
-        mutableState.update {
-            it.copy(
-                selectedPerson = person,
-                photoPreview = person?.let { PhotoPreview(it) }
-            )
-        }
-        return person != null
+        mutableState.update { it.copy(photoPreview = PhotoPreview(person)) }
+        return true
     }
 
     fun onPhotoPicked(uri: Uri) {
@@ -291,6 +299,7 @@ internal class HomeViewModel(
 
     fun currentPhoto(preview: PhotoPreview): Boolean =
         state.value.photoPreview === preview && preview.uri != null &&
+            preview.error != R.string.photo_revoked && preview.error != R.string.nav_changed &&
             contacts.loadAll().singleOrNull { it.id == preview.person.id } == preview.person
 
     fun dismissPhotoPreview() {

@@ -28,7 +28,7 @@
     <string name="remove_nickname">हटाएँ</string>
     <string name="save_failed">सहेज नहीं सके। फिर कोशिश करें।</string>
     <string name="saving">सहेज रहे हैं…</string>
-    <string name="search_hint">नाम या दूसरा नाम</string>
+    <string name="search_hint">नाम, उपनाम या नंबर</string>
     <string name="speech_failed">अभी आवाज़ नहीं सुन पाए। फिर कोशिश करें।</string>
     <string name="ui_back">वापस</string>
     <string name="ui_close">बंद करें</string>

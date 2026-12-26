@@ -28,7 +28,7 @@
     <string name="remove_nickname">Remove</string>
     <string name="save_failed">Could not save. Please try again.</string>
     <string name="saving">Saving…</string>
-    <string name="search_hint">Name or nickname</string>
+    <string name="search_hint">Name, nickname or number</string>
     <string name="speech_failed">Voice input is unavailable. Please try again.</string>
     <string name="ui_back">Back</string>
     <string name="ui_close">Close</string>

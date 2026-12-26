@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun PhotoPreviewDialog(
-    person: Contact, uri: Uri?, error: Int?,
+    person: Contact, detail: String? = null, uri: Uri?, error: Int?,
     onChangePhoto: () -> Unit, onChangePerson: () -> Unit,
     onContinue: () -> Unit, onCancel: () -> Unit
 ) {
@@ -47,7 +47,7 @@ internal fun PhotoPreviewDialog(
                 PersonAvatar(person.exactName, portrait = person.portrait)
                 Column(Modifier.weight(1f)) {
                     Text(person.exactName, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    person.whatsAppNumber?.let { Text(it, color = SaathInk.subtle) }
+                    (person.whatsAppNumber ?: detail)?.let { Text(it, color = SaathInk.subtle) }
                 }
             }
             val image = photo

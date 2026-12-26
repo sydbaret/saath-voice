@@ -5,7 +5,7 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import `in`.saath.voice.R
-import `in`.saath.voice.domain.interaction.Recovery
+import `in`.saath.voice.domain.Contact
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -34,26 +34,40 @@ class MainActivity : AppCompatActivity() {
     }
     private val directory = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && canInteract()) {
-            val id = result.data?.getStringExtra(ContactListActivity.PERSON_ID) ?: return@registerForActivityResult
-            if (model.state.value.photoPreview != null) model.changePhotoRecipient(id)
-            else model.touchSelectPerson(id)
+            result.data?.getStringExtra(ContactListActivity.PERSON_ID)?.let(model::touchSelectPerson)
+        }
+    }
+    // Only an intentional trip to a picker can keep a pending photo review
+    // through a pause. Neither result can itself approve or send anything.
+    private var choosingPhoto = false
+    private val recipient = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        choosingPhoto = false
+        if (!canInteract()) model.dismissPhotoPreview()
+        else if (result.resultCode == RESULT_OK && model.state.value.photoPreview != null) {
+            result.data?.getStringExtra(ContactListActivity.PERSON_ID)?.let(model::changePhotoRecipient)
         }
     }
     private val photoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null && canInteract()) model.onPhotoPicked(uri)
+        choosingPhoto = false
+        if (!canInteract()) model.dismissPhotoPreview()
+        else if (uri != null) model.onPhotoPicked(uri)
         else if (model.state.value.photoPreview?.uri == null) model.dismissPhotoPreview()
     }
 
     private fun pickPhoto() {
+        if (choosingPhoto || model.state.value.photoPreview == null) return
+        choosingPhoto = true
         try {
             photoPicker.launch(arrayOf("image/*"))
         } catch (_: ActivityNotFoundException) {
+            choosingPhoto = false
             model.photoError(R.string.photo_unreadable)
         }
     }
 
     private fun share(preview: PhotoPreview) {
         val uri = preview.uri ?: return
+        if (choosingPhoto || model.state.value.photoPreview !== preview) return
         if (!model.currentPhoto(preview)) return model.photoError(R.string.nav_changed)
         // WhatsApp supplies its own recipient chooser. Do not send the contact name as a caption.
         try {
@@ -103,14 +117,14 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         resumed = false
         interrupted = model.state.value.voice?.finished == false
-        if (interrupted) model.foregroundLost()
+        if (interrupted || model.state.value.selectedPerson != null) model.foregroundLost(choosingPhoto)
         super.onPause()
     }
 
     override fun onStop() {
         pendingResult = null
         interrupted = false
-        model.foregroundLost()
+        model.foregroundLost(choosingPhoto)
         super.onStop()
     }
 
@@ -120,14 +134,24 @@ class MainActivity : AppCompatActivity() {
             HomeEvent.Language -> startActivity(Intent(this, LanguageSelectActivity::class.java))
             HomeEvent.Settings -> {
                 if (model.state.value.voice?.finished == true) model.dismiss()
-                startActivity(Intent(this, SettingsActivity::class.java))
+                directory.launch(Intent(this, SettingsActivity::class.java))
             }
-            HomeEvent.Add -> startActivity(Intent(this, ContactSetupActivity::class.java))
-            HomeEvent.Find, HomeEvent.PhotoPersonChanged -> {
-                if (model.state.value.voice?.finished == true) model.dismiss()
+            HomeEvent.Add -> {
+                model.dismiss()
+                startActivity(Intent(this, ContactSetupActivity::class.java))
+            }
+            HomeEvent.Find -> {
+                // Cancel immediately, before the directory transition can race a late reply.
+                model.dismiss()
                 directory.launch(Intent(this, ContactListActivity::class.java)
+                    .putExtra(ContactListActivity.PICK_CONTACT, true))
+            }
+            HomeEvent.PhotoPersonChanged -> {
+                if (choosingPhoto || model.state.value.photoPreview == null) return
+                choosingPhoto = true
+                recipient.launch(Intent(this, ContactListActivity::class.java)
                     .putExtra(ContactListActivity.PICK_CONTACT, true)
-                    .putExtra(ContactListActivity.CHANGE_RECIPIENT, event == HomeEvent.PhotoPersonChanged))
+                    .putExtra(ContactListActivity.CHANGE_RECIPIENT, true))
             }
             HomeEvent.Speak -> if (PermissionManager.hasRecordAudio(this)) model.start(true)
                 else if (model.requestPermission()) microphone.launch(Manifest.permission.RECORD_AUDIO)
@@ -143,10 +167,9 @@ class MainActivity : AppCompatActivity() {
                 handle(HomeEvent.Add)
             }
             is HomeEvent.TouchSelectPhoto -> {
-                if (model.touchSelectPhoto(event.personId)) pickPhoto()
-                else model.onRecovery(getString(R.string.nav_changed), Recovery.CONTACTS)
+                if (model.touchSelectPhoto(event.person)) pickPhoto()
             }
-            is HomeEvent.TouchSelectAction -> model.touchSelectAction(event.action)
+            is HomeEvent.TouchSelectAction -> model.touchSelectAction(event.person, event.action)
             HomeEvent.TouchCancel -> model.touchCancel()
             HomeEvent.PhotoCancel -> model.dismissPhotoPreview()
             is HomeEvent.PhotoShare -> share(event.review)
@@ -186,8 +209,8 @@ internal sealed interface HomeEvent {
     data object Permissions : HomeEvent
     data object Retry : HomeEvent
     data object Create : HomeEvent
-    data class TouchSelectAction(val action: CommandType) : HomeEvent
-    data class TouchSelectPhoto(val personId: String) : HomeEvent
+    data class TouchSelectAction(val person: Contact, val action: CommandType) : HomeEvent
+    data class TouchSelectPhoto(val person: Contact) : HomeEvent
     data object TouchCancel : HomeEvent
     data object PhotoCancel : HomeEvent
     data class PhotoShare(val review: PhotoPreview) : HomeEvent

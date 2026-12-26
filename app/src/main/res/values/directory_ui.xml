@@ -5,4 +5,7 @@
     <string name="directory_repairs_kept">Older entries awaiting review will stay on this phone.</string>
     <string name="contact_details">Details for %1$s</string>
     <string name="directory_suffix" translatable="false">WhatsApp · •••• %1$s</string>
+    <string name="use_touch">Use touch</string>
+    <string name="contact_position">Contact %1$d</string>
+    <string name="open_whatsapp_only">Open WhatsApp without choosing a contact?</string>
 </resources>

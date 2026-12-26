@@ -1,6 +1,11 @@
 package `in`.saath.voice.ui
 
 import android.Manifest
+import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.domain.ContactRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.koin.core.context.GlobalContext
 import android.content.pm.PackageManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -296,6 +301,68 @@ class SaathUiTest {
     }
 
     @Test
+    fun sameNameAndEndingStayDistinctWithoutMicrophonePermission() {
+        val denied = PackageManager.PERMISSION_DENIED
+        val app = compose.activity
+        val people = GlobalContext.get().get<ContactRepository>()
+        val first = Contact("Maya", whatsAppNumber = "+12025550123")
+        val second = Contact("Maya", whatsAppNumber = "+13105550123")
+        assertEquals(denied, app.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
+        check(runBlocking { people.contacts.first().isEmpty() }) { "Requires an isolated empty directory" }
+        fun dialog(id: Int) = awaitNode(hasText(label(id)) and hasAnyAncestor(isDialog()))
+        try {
+            runBlocking { people.save(first); people.save(second) }
+            home().assertIsDisplayed()
+            for (action in listOf(R.string.choose_video, R.string.choose_voice, R.string.choose_chat)) {
+                tap(R.string.btn_find_contact)
+                val firstRow = hasContentDescription(first.whatsAppNumber!!) and hasClickAction()
+                val secondRow = hasContentDescription(second.whatsAppNumber!!) and hasClickAction()
+                awaitNode(firstRow).assertIsDisplayed()
+                awaitNode(secondRow).assertIsDisplayed()
+                if (action == R.string.choose_video) {
+                    awaitNode(labeledInput(label(R.string.search_hint))).performTextInput("310555")
+                    closeSoftKeyboard()
+                    compose.onNode(firstRow).assertDoesNotExist()
+                }
+                awaitNode(secondRow).performScrollTo().performClick()
+                dialog(action).performScrollTo().performClick()
+                dialog(R.string.open_whatsapp).performScrollTo().assertIsDisplayed()
+                awaitNode(hasText(second.whatsAppNumber) and hasAnyAncestor(isDialog()))
+                    .performScrollTo().assertIsDisplayed()
+                dialog(action).performScrollTo().assertIsDisplayed()
+                compose.onAllNodes(hasContentDescription(label(R.string.repeat_question))).assertCountEquals(0)
+                dialog(R.string.btn_cancel).performClick()
+                home().assertIsDisplayed()
+                assertEquals(denied, app.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
+            }
+        } finally {
+            runBlocking { people.delete(first.id, first); people.delete(second.id, second) }
+        }
+    }
+
+    @Test
+    fun openWhatsAppWithoutAContactCanBeCancelledOrInterrupted() {
+        tap(R.string.btn_find_contact)
+        fun review() {
+            awaitNode(hasText(label(R.string.open_whatsapp)) and hasClickAction() and !hasAnyAncestor(isDialog()))
+                .performClick()
+            awaitNode(hasText(label(R.string.open_whatsapp_only)) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        }
+        review()
+        awaitNode(hasText(label(R.string.btn_cancel)) and hasAnyAncestor(isDialog())).performClick()
+        review()
+        compose.runOnIdle {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            monitor.getActivitiesInStage(Stage.RESUMED).filterIsInstance<ContactListActivity>().single().recreate()
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(isDialog()).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty()
+        }
+        awaitNode(hasText(label(R.string.open_whatsapp)) and hasClickAction()).assertIsDisplayed()
+        compose.onAllNodes(hasText(label(R.string.open_whatsapp_only))).assertCountEquals(0)
+    }
+
+    @Test
     fun microphoneRequiresUserPermission() {
         val denied = PackageManager.PERMISSION_DENIED
         assertEquals("Requires an isolated test profile with microphone permission initially denied.",
@@ -310,7 +377,10 @@ class SaathUiTest {
         automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         awaitNode(hasText(label(R.string.permission_recovery))).assertIsDisplayed()
         awaitNode(hasText(label(R.string.btn_settings)) and hasAnyAncestor(isDialog())).assertIsDisplayed().assertIsEnabled()
-        awaitNode(hasText(label(R.string.ui_close))).performClick()
+        awaitNode(hasText(label(R.string.btn_find_contact)) and hasAnyAncestor(isDialog())).performClick()
+        awaitNode(hasText(label(R.string.title_contact_list))).assertIsDisplayed()
+        awaitNode(hasContentDescription(label(R.string.ui_back))).performClick()
         home().assertExists()
+        assertEquals(denied, compose.activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
     }
 }

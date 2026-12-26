@@ -153,6 +153,12 @@ internal class SettingsViewModel(private val backend: BackendConnectionManager) 
 class SettingsActivity : AppCompatActivity() {
     private val model: SettingsViewModel by viewModel()
     private val languages: LanguageManager by inject()
+    private val directory = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            setResult(RESULT_OK, result.data)
+            finish()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,7 +175,10 @@ class SettingsActivity : AppCompatActivity() {
                 accessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                 language = languages.current,
                 chooseLanguage = { startActivity(Intent(this, LanguageSelectActivity::class.java)) },
-                contacts = { startActivity(Intent(this, ContactListActivity::class.java)) }
+                contacts = {
+                    directory.launch(Intent(this, ContactListActivity::class.java)
+                        .putExtra(ContactListActivity.PICK_CONTACT, true))
+                }
             )
         }
     }

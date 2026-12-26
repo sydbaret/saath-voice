@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -71,17 +72,24 @@ internal fun Page(
     val scrollHeader = with(LocalDensity.current) {
         height.toDp() < SaathSize.landscapeHeight || fontScale > 1.5f
     }
+    // On a small phone the keyboard, title and pinned Save can leave room
+    // for only one field. Return the title's space to the form while typing.
+    val typing = footer != null && !scrollHeader && with(LocalDensity.current) {
+        val keyboard = WindowInsets.ime.getBottom(this)
+        keyboard > 0 && (height - keyboard).toDp() < 440.dp
+    }
     val scroll = Modifier.verticalScroll(rememberScrollState())
     Column(if (scrollHeader) modifier.then(scroll) else modifier) {
-        PageHeader(title = title, back = back)
+        if (!typing) PageHeader(title = title, back = back)
         val body = if (scrollHeader) Modifier else Modifier.weight(1f).then(scroll)
         Column(
-            Modifier.fillMaxWidth().then(body).padding(SaathSize.gutter),
+            Modifier.fillMaxWidth().then(body).padding(horizontal = SaathSize.gutter,
+                vertical = if (typing) SaathSize.small else SaathSize.gutter),
             verticalArrangement = Arrangement.spacedBy(SaathSize.regular),
             content = content
         )
         if (footer != null) Box(Modifier.fillMaxWidth().padding(horizontal = SaathSize.gutter)
-            .padding(top = SaathSize.small, bottom = SaathSize.regular)) { footer() }
+            .padding(top = SaathSize.small, bottom = if (typing) SaathSize.tiny else SaathSize.regular)) { footer() }
     }
 }
 

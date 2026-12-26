@@ -38,6 +38,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.saath.voice.R
 import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.domain.interaction.canInteract
+import `in`.saath.voice.accessibility.WhatsAppNavigationFSM.Companion.PACKAGE_NAME
+import `in`.saath.voice.adapter.ContactHint
+import `in`.saath.voice.adapter.contactHints
+import `in`.saath.voice.adapter.identifyingDetail
+import androidx.compose.ui.platform.LocalResources
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class ContactListActivity : AppCompatActivity() {
@@ -48,12 +54,39 @@ class ContactListActivity : AppCompatActivity() {
     }
 
     private val model: ContactsViewModel by viewModel()
+    private var reviewWhatsApp by mutableStateOf(false)
+    private var unavailable by mutableStateOf(false)
+
+    override fun onPause() {
+        reviewWhatsApp = false
+        super.onPause()
+    }
+
+    private fun launchWhatsApp() {
+        if (!reviewWhatsApp || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        reviewWhatsApp = false
+        if (!canInteract()) return
+        // This shortcut opens the app alone. Recipient links are issued exclusively
+        // by the confirmed navigation path after revalidating the saved contact.
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(PACKAGE_NAME)
+            if (launch?.component?.packageName != PACKAGE_NAME) unavailable = true
+            else startActivity(launch.setPackage(PACKAGE_NAME))
+        } catch (_: android.content.ActivityNotFoundException) {
+            unavailable = true
+        } catch (_: SecurityException) {
+            unavailable = true
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         render {
             val state by model.state.collectAsStateWithLifecycle()
             ContactsScreen(
+                openWhatsApp = {
+                    if (canInteract()) reviewWhatsApp = true
+                },
                 changingRecipient = intent.getBooleanExtra(CHANGE_RECIPIENT, false),
                 pick = if (!intent.getBooleanExtra(PICK_CONTACT, false)) null else { person ->
                     setResult(RESULT_OK, Intent().putExtra(PERSON_ID, person.id))
@@ -75,6 +108,18 @@ class ContactListActivity : AppCompatActivity() {
                         .putExtra(TeachAnotherNameActivity.EXTRA_CONTACT_ID, it.id))
                 }
             )
+            if (reviewWhatsApp) {
+                DecisionDialog(R.string.open_whatsapp_only, R.string.open_whatsapp,
+                    dismiss = { reviewWhatsApp = false }, confirm = ::launchWhatsApp) {}
+            }
+            if (unavailable) {
+                ReviewScreen({ unavailable = false }) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.nav_unavailable), textAlign = TextAlign.Center)
+                    }
+                    PrimaryAction(stringResource(R.string.ui_close), { unavailable = false })
+                }
+            }
         }
     }
 }
@@ -92,6 +137,7 @@ internal fun ContactsScreen(
     teach: (Contact) -> Unit,
     requestRemoval: (Removal?) -> Unit,
     confirmRemoval: () -> Unit,
+    openWhatsApp: (() -> Unit)? = null,
     changingRecipient: Boolean = false,
     pick: ((Contact) -> Unit)? = null
 ) {
@@ -125,10 +171,11 @@ internal fun ContactsScreen(
             }
             is ContactsState.Ready -> {
                 val focus = LocalFocusManager.current
+                val hints = remember(state.contacts) { state.contacts.contactHints() }
                 var openId by rememberSaveable(state.query) { mutableStateOf<String?>(null) }
                 var showRepairs by rememberSaveable { mutableStateOf(state.contacts.isEmpty()) }
                 LazyColumn(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxWidth().weight(1f),
                     verticalArrangement = if (state.contacts.isEmpty() && state.repairs.isEmpty()) {
                         Arrangement.Center
                     } else Arrangement.Top,
@@ -187,7 +234,7 @@ internal fun ContactsScreen(
                     items(state.filtered, key = { it.id }) { contact ->
                         val expanded = openId == contact.id
                         ContactRow(
-                            contact, expanded, pick = pick,
+                            contact, expanded, hint = hints[contact.id], pick = pick,
                             toggle = {
                                 focus.clearFocus()
                                 openId = if (expanded) null else contact.id
@@ -196,6 +243,12 @@ internal fun ContactsScreen(
                             teach = { openId = null; teach(contact) },
                             delete = { openId = null; requestRemoval(Removal.Person(contact)) }
                         )
+                    }
+                }
+                if (openWhatsApp != null && !changingRecipient && state.query.isBlank()) {
+                    TextButton(onClick = openWhatsApp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = SaathSize.small).heightIn(min = 52.dp)) {
+                        Text(stringResource(R.string.open_whatsapp), color = SaathInk.subtle)
                     }
                 }
                 state.pending?.let { removal ->
@@ -227,7 +280,7 @@ private fun DirectorySearch(query: String, search: (String) -> Unit) {
 
 @Composable
 private fun ContactRow(
-    contact: Contact, expanded: Boolean, pick: ((Contact) -> Unit)?, toggle: () -> Unit,
+    contact: Contact, expanded: Boolean, hint: ContactHint?, pick: ((Contact) -> Unit)?, toggle: () -> Unit,
     edit: () -> Unit, teach: () -> Unit, delete: () -> Unit
 ) {
     val name = contact.exactName
@@ -250,10 +303,14 @@ private fun ContactRow(
                     maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                 contact.whatsAppNumber?.let {
                     val suffix = it.takeLast(4)
-                    val description = stringResource(R.string.whatsapp_number_ending, suffix)
-                    Text(stringResource(R.string.directory_suffix, suffix),
+                    val full = hint?.fullNumber == true
+                    val description = if (full) it else stringResource(R.string.whatsapp_number_ending, suffix)
+                    Text(if (full) it else stringResource(R.string.directory_suffix, suffix),
                         Modifier.clearAndSetSemantics { contentDescription = description },
                         style = MaterialTheme.typography.bodyMedium, color = SaathInk.subtle)
+                }
+                if (contact.whatsAppNumber == null && hint != null) {
+                    Text(hint.label(LocalResources.current), style = MaterialTheme.typography.bodyMedium, color = SaathInk.subtle)
                 }
             }
             if (pick != null) {
@@ -295,11 +352,6 @@ private fun ContactRow(
         }
     }
 }
-
-private fun Contact.identifyingDetail() = listOfNotNull(
-    relationships.substringBefore(','), nicknamesList.firstOrNull(), spokenName,
-    hindiPronunciation, bengaliPronunciation, pronunciations.firstOrNull()
-).firstOrNull { it.isNotBlank() && it != exactName }
 
 @Composable
 private fun Detail(label: Int, value: String) {
@@ -346,7 +398,10 @@ private fun RemovalDialog(removal: Removal, state: ContactsState.Ready, cancel: 
             if (state.repairs.isNotEmpty()) Text(stringResource(R.string.directory_repairs_kept))
         } else {
             Text(stringResource(R.string.msg_confirm_delete, person.exactName))
-            person.whatsAppNumber?.let { Text(stringResource(R.string.whatsapp_number_ending, it.takeLast(4))) }
+            person.whatsAppNumber?.let {
+                val hint = state.contacts.contactHints()[person.id]
+                Text(if (hint?.fullNumber == true) it else stringResource(R.string.whatsapp_number_ending, it.takeLast(4)))
+            }
             person.identifyingDetail()?.let { Text(it) }
         }
         if (state.deleteFailed) {

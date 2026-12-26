@@ -129,7 +129,7 @@ class HomeUiTest {
         compose.onNodeWithText(label(R.string.voice_state_listening)).assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label(R.string.listening_hint)))
         button(R.string.home_speak).assertDoesNotExist()
-        button(R.string.btn_find_contact).assertDoesNotExist()
+        button(R.string.btn_find_contact).assertIsDisplayed().performClick()
         button(R.string.voice_stop_label).performClick()
         compose.runOnIdle {
             state.value = state.value.copy(voice = null, backend = BackendState(provider = "saaras", connected = true))
@@ -139,6 +139,6 @@ class HomeUiTest {
         button(R.string.home_paused).assertDoesNotExist()
         compose.runOnIdle { state.value = state.value.copy(backend = BackendState(provider = "saaras")) }
         button(R.string.home_paused).performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(listOf(HomeEvent.Stop, HomeEvent.Settings), events) }
+        compose.runOnIdle { assertEquals(listOf(HomeEvent.Find, HomeEvent.Stop, HomeEvent.Settings), events) }
     }
 }

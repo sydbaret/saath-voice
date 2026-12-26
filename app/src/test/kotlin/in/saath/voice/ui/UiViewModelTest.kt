@@ -161,6 +161,19 @@ class UiViewModelTest {
         assertEquals(listOf("Mimi"), people.loadAll().single().nicknamesList)
     }
 
+    @Test fun numberSearchIsForTouchOnly() = runTest {
+        val vm = ContactsViewModel(people)
+        val first = Contact("Maya", whatsAppNumber = "+12025550123")
+        val second = Contact("Maya", whatsAppNumber = "+13105550123")
+        people.save(first)
+        people.save(second)
+        vm.search("310 555")
+        assertEquals(listOf(second), (vm.state.value as ContactsState.Ready).filtered)
+        vm.search("0123")
+        assertEquals(listOf(first, second), (vm.state.value as ContactsState.Ready).filtered)
+        assertTrue(parser.resolve("call 310555").matches.isEmpty())
+    }
+
     @Test
     fun searchUpdatesOnRepositoryChangesAndDestructiveActionsNeedConfirmation() = runTest {
         val vm = ContactsViewModel(people)

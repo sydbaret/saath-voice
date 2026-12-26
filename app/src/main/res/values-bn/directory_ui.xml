@@ -4,4 +4,7 @@
     <string name="directory_more_person">%1$s-এর আরও বিকল্প</string>
     <string name="directory_repairs_kept">যে পুরনো তথ্য এখনও যাচাই করেননি, তা এই ফোনে থাকবে।</string>
     <string name="contact_details">%1$s-এর তথ্য</string>
+    <string name="use_touch">ট্যাপ করে বাছুন</string>
+    <string name="contact_position">পরিচিত %1$d</string>
+    <string name="open_whatsapp_only">কাউকে না বেছে WhatsApp খুলবেন?</string>
 </resources>

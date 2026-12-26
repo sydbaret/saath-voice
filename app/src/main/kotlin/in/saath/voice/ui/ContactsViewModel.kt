@@ -101,9 +101,14 @@ internal class ContactsViewModel(private val repository: ContactRepository) : Vi
     private suspend fun matching(people: List<Contact>, term: String): List<Contact> {
         val context = currentCoroutineContext()
         val key = VoiceVocabulary.relation(term)
+        // Number search is local to the touch directory. Digits never become
+        // spoken aliases or change the resolver's matching rules.
+        val digits = term.removePrefix("+").filterNot { it == ' ' || it == '-' || it == '(' || it == ')' }
+            .takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
         return people.filter { contact ->
             context.ensureActive()
-            contact.searchTerms.any { it.contains(term) } || contact.relationTerms.any { it.contains(term) } ||
+            (digits != null && contact.whatsAppNumber?.contains(digits) == true) ||
+                contact.searchTerms.any { it.contains(term) } || contact.relationTerms.any { it.contains(term) } ||
                 contact.matchesRelationship(key, includeNames = true)
         }
     }

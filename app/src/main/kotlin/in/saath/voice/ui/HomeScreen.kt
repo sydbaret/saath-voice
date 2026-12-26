@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -52,12 +53,13 @@ internal fun HomeScreen(
     }
 
     if (panel != null && !active) VoiceInteractionPanel(panel = panel, inputLevel = inputLevel, event = event)
+    val detail = state.selectedPerson?.let { state.contactHints[it.id]?.label(LocalResources.current) }
     state.selectedPerson?.takeIf { panel == null && state.photoPreview == null }?.let { person ->
         TouchActionPanel(
-            person = person,
+            person = person, detail = detail,
             onAction = { action ->
-                event(if (action == CommandType.CHOOSE_PHOTO) HomeEvent.TouchSelectPhoto(person.id)
-                    else HomeEvent.TouchSelectAction(action))
+                event(if (action == CommandType.CHOOSE_PHOTO) HomeEvent.TouchSelectPhoto(person)
+                    else HomeEvent.TouchSelectAction(person, action))
             },
             onCancel = { event(HomeEvent.TouchCancel) },
             onLanguage = { event(HomeEvent.Language) }
@@ -65,7 +67,7 @@ internal fun HomeScreen(
     }
     state.photoPreview?.let { preview ->
         PhotoPreviewDialog(
-            person = preview.person, uri = preview.uri, error = preview.error,
+            person = preview.person, detail = detail, uri = preview.uri, error = preview.error,
             onChangePhoto = { event(HomeEvent.PhotoChanged) },
             onChangePerson = { event(HomeEvent.PhotoPersonChanged) },
             onContinue = { event(HomeEvent.PhotoShare(preview)) },
@@ -103,8 +105,18 @@ private fun HomeControls(state: HomeState, event: (HomeEvent) -> Unit, inputLeve
             Column(Modifier.fillMaxWidth().heightIn(min = rail).padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (active) {
-                    TextButton(onClick = stop, modifier = Modifier.heightIn(min = 52.dp).pressFeedback()) {
-                        Text(stringResource(R.string.voice_stop_label), style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (panel != VoicePanel.Acting) {
+                            TextButton(onClick = { event(HomeEvent.Find) },
+                                modifier = Modifier.weight(1f, fill = false).heightIn(min = 52.dp)) {
+                                HomeGlyph(HomeAction.Contacts)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.btn_find_contact))
+                            }
+                        }
+                        TextButton(onClick = stop, modifier = Modifier.heightIn(min = 52.dp).pressFeedback()) {
+                            Text(stringResource(R.string.voice_stop_label), style = MaterialTheme.typography.titleMedium)
+                        }
                     }
                 } else {
                     ContactsDock(state.directory, event)
@@ -131,7 +143,9 @@ private fun VoiceStatus(panel: VoicePanel?, state: HomeState, event: (HomeEvent)
         }, color = if (panel == VoicePanel.Listening) SaathInk.deepGreen else SaathInk.subtle,
             textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
     } else if (!state.backend.speechReady) {
-        TextButton(onClick = { event(HomeEvent.Settings) }) { Text(stringResource(R.string.home_paused)) }
+        TextButton(onClick = { event(HomeEvent.Settings) }) { Text(
+            stringResource(R.string.home_paused), color = SaathInk.subtle, style = MaterialTheme.typography.bodyMedium
+        ) }
     } else if (state.directory == HomeDirectory.Failed) {
         Text(stringResource(R.string.load_failed), color = MaterialTheme.colorScheme.error)
     }

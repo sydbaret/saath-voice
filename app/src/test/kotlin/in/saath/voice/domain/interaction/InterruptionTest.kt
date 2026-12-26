@@ -123,7 +123,7 @@ class InterruptionTest {
         home.touchSelectPerson(person.id)
         assertEquals(person, home.state.value.selectedPerson)
         assertFalse(home.requestPermission())
-        home.touchSelectAction(CommandType.VIDEO_CALL)
+        home.touchSelectAction(person, CommandType.VIDEO_CALL)
         assertNull(home.state.value.selectedPerson)
         val initial = home.state.value.voice as VoicePanel.Confirm
         assertTrue(initial.options.manual)
@@ -151,6 +151,145 @@ class InterruptionTest {
         assertTrue(prompts.isEmpty())
     }
 
+    @Test fun allTouchActionsUseTheChosenIdWithoutAudioOrAConnectedProvider() {
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        provider.value = BackendState(provider = "saaras")
+        val other = Contact("Alpha", whatsAppNumber = "+13105550123")
+        people.value = listOf(person, other)
+        for (type in listOf(CommandType.OPEN_CHAT, CommandType.VOICE_CALL, CommandType.VIDEO_CALL)) {
+            home.touchSelectPerson(other.id)
+            home.touchSelectAction(person, type) // stale event from a different action panel
+            assertEquals(other, home.state.value.selectedPerson)
+            home.touchSelectAction(other, type)
+            val options = (home.state.value.voice as VoicePanel.Confirm).options
+            assertTrue(options.manual)
+            assertEquals(other.whatsAppNumber, options.number)
+            assertEquals(type, options.action)
+            provider.value = provider.value.copy(generation = provider.value.generation + 1)
+            assertTrue(launches.isEmpty())
+            home.answer(options.revision, Reply.Confirm)
+            home.answer(options.revision, Reply.Confirm)
+            main.idle()
+            assertEquals("https://wa.me/13105550123", launches.single().dataString)
+            assertEquals(Intent.ACTION_VIEW, launches.single().action)
+            launches.clear()
+            home.dismiss()
+        }
+        verifyNoInteractions(recognition, synthesis)
+    }
+
+    @Test fun touchTakesOverDuringPlaybackAndIgnoresLateSpeechEvenAfterPermissionLoss() {
+        home.start(true)
+        say("call Alpha")
+        prompts.single().onResult("playing.wav")
+        main.idle()
+        val initial = (home.state.value.voice as VoicePanel.Clarify).options
+        home.answer(initial.revision, Reply.Choose(CommandType.VIDEO_CALL))
+        val review = (home.state.value.voice as VoicePanel.Confirm).options
+        assertTrue(review.manual)
+        assertEquals(CommandType.VIDEO_CALL, review.action)
+        assertEquals(1, releases)
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        provider.value = BackendState(provider = "saaras")
+        playback.single()(true)
+        listeners.single().onResult("yes")
+        prompts.single().onResult("late.wav")
+        home.answer(initial.revision, Reply.Confirm)
+        home.answer(review.revision, Reply.Repeat)
+        main.idle()
+        assertTrue(launches.isEmpty())
+        assertEquals(listOf("late.wav"), discarded)
+        assertEquals(1, prompts.size)
+        assertEquals(1, listeners.size)
+        home.answer(review.revision, Reply.Confirm)
+        main.idle()
+        assertEquals("https://wa.me/12025550123", launches.single().dataString)
+    }
+
+    @Test fun useTouchWhileListeningRevokesTheOldAnswerAndNeverRestartsSpeech() {
+        home.start(true)
+        say("video call Alpha")
+        read()
+        val first = (home.state.value.voice as VoicePanel.Confirm).options
+        val reply = listeners.last()
+        home.answer(first.revision, Reply.UseTouch)
+        val next = (home.state.value.voice as VoicePanel.Confirm).options
+        assertTrue(next.manual)
+        assertNotEquals(first.revision, next.revision)
+        reply.onSpeechStarted()
+        reply.onResult("yes")
+        home.answer(first.revision, Reply.Confirm)
+        main.idle()
+        assertTrue(launches.isEmpty())
+        assertEquals(2, listeners.size)
+        assertEquals(1, prompts.size)
+        home.answer(next.revision, Reply.Confirm)
+        main.idle()
+        assertEquals("https://wa.me/12025550123", launches.single().dataString)
+    }
+
+    @Test fun noiseCannotBlockSwitchingToTouchOrApproveAfterTheSwitch() {
+        home.start(true)
+        say("video call Alpha")
+        read()
+        val prior = (home.state.value.voice as VoicePanel.Confirm).options
+        val late = listeners.last()
+        late.onSpeechStarted()
+        late.onTranscribing()
+        main.idle()
+        home.answer(prior.revision, Reply.Confirm)
+        assertTrue(launches.isEmpty())
+        home.answer(prior.revision, Reply.UseTouch)
+        late.onResult("yes")
+        main.idle()
+        val fresh = (home.state.value.voice as VoicePanel.Confirm).options
+        assertTrue(fresh.manual)
+        assertNotEquals(prior.revision, fresh.revision)
+        assertTrue(launches.isEmpty())
+        home.answer(fresh.revision, Reply.Confirm)
+        main.idle()
+        assertEquals(1, launches.size)
+    }
+
+    @Test fun openingTouchControlsCannotApproveAnInFlightAnswer() {
+        for (utterance in listOf("cancel", "yes", "voice")) {
+            home.start(true)
+            say("video call Alpha")
+            read()
+            val first = (home.state.value.voice as VoicePanel.Confirm).options
+            listeners.last().onResult(utterance)
+            home.answer(first.revision, Reply.UseTouch)
+            main.idle()
+            assertTrue(launches.isEmpty())
+            assertNull(home.state.value.voice)
+        }
+    }
+
+    @Test fun spokenDuplicateAndIdenticalSpokenEndingsRequireAVisualReview() {
+        val other = Contact("Alpha", whatsAppNumber = "+13105550123")
+        people.value = listOf(person, other)
+        home.start(true)
+        say("video call Alpha")
+        val matches = (home.state.value.voice as VoicePanel.Clarify).options
+        assertEquals(listOf(person.id, other.id), matches.people.map { it.id })
+        read()
+        say("second")
+        val review = (home.state.value.voice as VoicePanel.Confirm).options
+        assertEquals(other.whatsAppNumber, review.number)
+        assertTrue(review.manual)
+        listeners.last().onResult("yes")
+        main.idle()
+        assertTrue(launches.isEmpty())
+        home.foregroundLost()
+        home.answer(review.revision, Reply.Confirm)
+        assertTrue(launches.isEmpty())
+        home.touchSelectPerson(person.id)
+        home.foregroundLost()
+        home.touchSelectAction(person, CommandType.VOICE_CALL)
+        assertNull(home.state.value.selectedPerson)
+        assertNull(home.state.value.voice)
+    }
+
     @Test fun manualReviewRejectsReassignmentInterruptionLockExpiryAndDuplicateNumbers() {
         val guard = shadowOf(app.getSystemService(KeyguardManager::class.java))
         val reassigned = person.copy(whatsAppNumber = "+12025550124")
@@ -159,7 +298,7 @@ class InterruptionTest {
             home.touchSelectPerson(person.id)
             if (stage == 0) people.value = listOf(reassigned)
             if (stage == 6) people.value = listOf(person, Contact("Beta", whatsAppNumber = person.whatsAppNumber))
-            home.touchSelectAction(CommandType.VOICE_CALL)
+            home.touchSelectAction(person, CommandType.VOICE_CALL)
             when (stage) {
                 1 -> people.value = listOf(reassigned)
                 2 -> home.foregroundLost()

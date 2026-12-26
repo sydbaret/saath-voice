@@ -82,10 +82,13 @@ internal fun VoiceInteractionPanel(
                 lastChoice = null
             }
         }
+        // Opening the action menu also stops speech. Keep the menu open when
+        // that handoff creates a fresh manual review of the same request.
+        var editing by remember(panel.options.person, panel.options.action, panel.options.number) { mutableStateOf(false) }
         key(panel.options.revision) {
             val ready = panel.cue != VoicePanel.Cue.TRANSCRIBING
             val answer: (Reply) -> Unit = { reply ->
-                if (ready && (reply != Reply.Confirm || lastChoice == null)) {
+                if ((ready || reply == Reply.UseTouch) && (reply != Reply.Confirm || lastChoice == null)) {
                     if (reply is Reply.Choose || reply is Reply.Select) lastChoice = panel.options.revision
                     event(HomeEvent.Answer(panel.options.revision, reply))
                 }
@@ -96,6 +99,12 @@ internal fun VoiceInteractionPanel(
                 }
                 Spacer(Modifier.weight(1f))
                 if (!panel.options.manual) {
+                    if (panel.tapReason == null) {
+                        TextButton(onClick = { answer(Reply.UseTouch) },
+                            modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.use_touch), textAlign = TextAlign.Center)
+                        }
+                    }
                     IconButton(onClick = { answer(Reply.Repeat) }, enabled = ready) {
                         Icon(Icons.Default.Refresh, stringResource(R.string.repeat_question))
                     }
@@ -111,12 +120,17 @@ internal fun VoiceInteractionPanel(
                         }
                     }
                     val scroll = rememberScrollState()
-                    Confirmation(panel, answer, ready && !guarded && lastChoice == null, scroll, inputLevel)
+                    Confirmation(panel, answer, ready && !guarded && lastChoice == null, scroll, inputLevel, editing) {
+                        if (!editing && !panel.options.manual) answer(Reply.UseTouch)
+                        editing = !editing
+                    }
                     ReviewFooter(scroll, stop)
                 }
                 is VoicePanel.Clarify -> {
-                    Clarification(panel, answer, Modifier.weight(1f).fillMaxWidth(), inputLevel)
-                    ExitButton(R.string.voice_stop_label, stop)
+                    Clarification(panel, answer, Modifier.weight(1f).fillMaxWidth(), inputLevel) {
+                        event(HomeEvent.Add)
+                    }
+                    ExitButton(if (panel.options.manual) R.string.btn_cancel else R.string.voice_stop_label, stop)
                 }
             }
         }
@@ -134,6 +148,7 @@ internal fun ExitButton(label: Int, stop: () -> Unit) {
 private fun ColumnScope.Finish(panel: VoicePanel, event: (HomeEvent) -> Unit) {
     val message = when (panel) {
         VoicePanel.PermissionDenied -> stringResource(R.string.permission_recovery)
+        VoicePanel.ContactChanged -> stringResource(R.string.nav_changed)
         is VoicePanel.Success -> panel.result
         is VoicePanel.Error -> panel.reason
         else -> stringResource(R.string.speech_failed)
@@ -141,6 +156,7 @@ private fun ColumnScope.Finish(panel: VoicePanel, event: (HomeEvent) -> Unit) {
     val recovery = when (panel) {
         is VoicePanel.Error -> panel.recovery
         VoicePanel.PermissionDenied -> Recovery.PERMISSIONS
+        VoicePanel.ContactChanged -> Recovery.CONTACTS
         else -> Recovery.RETRY
     }
     val (label, action) = when (recovery) {
@@ -165,7 +181,14 @@ private fun ColumnScope.Finish(panel: VoicePanel, event: (HomeEvent) -> Unit) {
             style = if (recovery == Recovery.PERMISSIONS) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center)
     }
-    if (panel !is VoicePanel.Success) PrimaryAction(stringResource(label), { event(action) })
+    if (panel !is VoicePanel.Success) {
+        PrimaryAction(stringResource(label), { event(action) })
+        if (action != HomeEvent.Find) {
+            TextButton(onClick = { event(HomeEvent.Find) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.btn_find_contact))
+            }
+        }
+    }
     ExitButton(R.string.ui_close) { event(HomeEvent.Stop) }
 }
 
@@ -215,13 +238,12 @@ internal fun CommandType.label() = when (this) {
 @Composable
 private fun ColumnScope.Confirmation(
     panel: VoicePanel.Confirm, answer: (Reply) -> Unit, canApprove: Boolean,
-    scroll: ScrollState, inputLevel: () -> Float
+    scroll: ScrollState, inputLevel: () -> Float, editing: Boolean, toggle: () -> Unit
 ) {
     val options = panel.options
     val action = options.action?.label()
     val call = options.action == CommandType.VIDEO_CALL || options.action == CommandType.VOICE_CALL
     val ready = panel.cue != VoicePanel.Cue.TRANSCRIBING
-    var editing by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
@@ -229,11 +251,12 @@ private fun ColumnScope.Confirmation(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Identity(options.person ?: panel.prompt, options.number, options.portrait)
+            if (editing) ChangePerson(ready, answer)
             if (action != null) {
                 val change = stringResource(R.string.change_action)
                 val label = stringResource(action)
                 val angle = animateFloatAsState(if (editing) 180f else 0f, tween(180), label = "Action menu")
-                TextButton(onClick = { editing = !editing }, enabled = ready,
+                TextButton(onClick = toggle, enabled = ready,
                     modifier = Modifier.heightIn(min = 48.dp).semantics {
                         contentDescription = change
                         stateDescription = label
@@ -245,10 +268,7 @@ private fun ColumnScope.Confirmation(
                 }
             }
             QuestionCue(panel, inputLevel)
-            if (editing) {
-                ActionChoices(panel, answer)
-                ChangePerson(ready, answer)
-            }
+            if (editing) ActionChoices(panel, answer)
         }
         Spacer(Modifier.weight(1f))
         if (!editing) {
@@ -282,12 +302,15 @@ private fun ActionChoices(panel: VoicePanel.Question, answer: (Reply) -> Unit) {
 
 @Composable
 private fun Clarification(
-    panel: VoicePanel.Clarify, answer: (Reply) -> Unit, modifier: Modifier, inputLevel: () -> Float
+    panel: VoicePanel.Clarify, answer: (Reply) -> Unit, modifier: Modifier, inputLevel: () -> Float,
+    add: () -> Unit
 ) {
     val options = panel.options
     val ready = panel.cue != VoicePanel.Cue.TRANSCRIBING
+    val empty = options.person == null && options.people.isEmpty() && options.actions.isEmpty()
     val question = when {
-        options.multipleMatches -> stringResource(R.string.pick_person)
+        empty -> stringResource(R.string.msg_no_contacts)
+        options.multipleMatches || (options.manual && options.person == null) -> stringResource(R.string.pick_person)
         options.person == null -> panel.prompt
         options.action == CommandType.CALL -> stringResource(R.string.pick_call)
         else -> stringResource(R.string.pick_action)
@@ -301,7 +324,8 @@ private fun Clarification(
                     style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                 QuestionCue(panel, inputLevel)
                 ActionChoices(panel, answer)
-                if (options.people.isEmpty() || options.multipleMatches) ChangePerson(ready, answer)
+                if (empty) PrimaryAction(stringResource(R.string.btn_add_person), add)
+                else if (options.people.isEmpty() || options.multipleMatches) ChangePerson(ready, answer)
             }
         }
         itemsIndexed(options.people) { index, person ->
@@ -311,7 +335,8 @@ private fun Clarification(
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     PersonAvatar(person.label, portrait = person.portrait)
                     Column(Modifier.weight(1f)) {
-                        Text("${index + 1}. ${person.label}", style = MaterialTheme.typography.titleMedium)
+                        Text(if (options.manual) person.label else "${index + 1}. ${person.label}",
+                            style = MaterialTheme.typography.titleMedium)
                         person.number?.let { Text(it, color = SaathInk.subtle) }
                     }
                 }

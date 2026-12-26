@@ -91,7 +91,8 @@ class VoiceInteractionManager internal constructor(
     private val turn = VoiceTurn(clock)
     private var manual = false
     private var session: BackendState? = null
-    private var replyPending: AtomicBoolean? = null
+    private enum class ReplyProgress { WAITING, CAPTURING, DELIVERED }
+    private var replyProgress: AtomicReference<ReplyProgress>? = null
     // A pending file delivery must run even after cancellation so the file can be discarded.
     private val fileDelivery = Handler(Looper.getMainLooper())
     private val scans = CoroutineScope(worker)
@@ -217,8 +218,8 @@ class VoiceInteractionManager internal constructor(
         val reply = state != State.LISTENING
         val startMs = if (reply) config.confirmationTimeoutMs else config.maxDurationMs
         if (!phase(startMs.toLong())) return
-        val pending = AtomicBoolean()
-        replyPending = pending
+        val progress = AtomicReference(ReplyProgress.WAITING)
+        replyProgress = progress
         try {
             speechRecognizer.startListening(object : SpeechResultListener {
                 private val transcript = AtomicReference<String?>()
@@ -249,7 +250,7 @@ class VoiceInteractionManager internal constructor(
                 }
 
                 override fun onSpeechStarted() {
-                    pending.set(true)
+                    progress.compareAndSet(ReplyProgress.WAITING, ReplyProgress.CAPTURING)
                     main.post {
                         if (!current(token) || capturing || transcribing) return@post
                         capturing = true
@@ -259,7 +260,7 @@ class VoiceInteractionManager internal constructor(
                 }
 
                 override fun onTranscribing() {
-                    pending.set(true)
+                    progress.compareAndSet(ReplyProgress.WAITING, ReplyProgress.CAPTURING)
                     main.post {
                         if (!current(token) || transcribing) return@post
                         transcribing = true
@@ -268,7 +269,7 @@ class VoiceInteractionManager internal constructor(
                 }
 
                 override fun onResult(result: String) {
-                    pending.set(true)
+                    progress.set(ReplyProgress.DELIVERED)
                     if (ConfirmationParser.parse(result) == ConfirmationParser.Answer.CANCELLED) refused.set(true)
                     if (!transcript.compareAndSet(null, result)) {
                         if (transcript.get() != result) conflicting.set(true)
@@ -286,13 +287,13 @@ class VoiceInteractionManager internal constructor(
                 }
 
                 override fun onFailure(failure: SpeechFailure) {
-                    pending.set(true)
+                    progress.set(ReplyProgress.DELIVERED)
                     conflicting.set(true)
                     main.post { if (current(token)) voiceFailed(failure) }
                 }
 
                 override fun onError(error: String) {
-                    pending.set(true)
+                    progress.set(ReplyProgress.DELIVERED)
                     conflicting.set(true)
                     main.post {
                         if (!current(token)) return@post
@@ -323,7 +324,7 @@ class VoiceInteractionManager internal constructor(
             val index = ConfirmationParser.ordinal(raw)
             if (index >= 0) {
                 val choice = options.people.getOrNull(index) ?: return unclear()
-                return selectContact(choice.id)
+                return selectContact(choice.id, spoken = true)
             }
         }
 
@@ -415,6 +416,12 @@ class VoiceInteractionManager internal constructor(
         if (conversation.question != Conversation.Question.CONFIRM) return clarify(text)
         clarifications = 0
         state = State.CONFIRMING
+        // The readback only includes the last four digits. An indistinguishable
+        // spoken identity must be checked visually before any handoff.
+        if (!manual && person != null && questionDirectory.orEmpty().any {
+                it.id != person.id && Contact.normalized(it.exactName) == Contact.normalized(person.exactName) &&
+                    it.whatsAppNumber?.takeLast(4) == person.whatsAppNumber?.takeLast(4)
+            }) continueByTouch()
         prompt(text)
     }
 
@@ -454,31 +461,56 @@ class VoiceInteractionManager internal constructor(
         prompt(text)
     }
 
-    // A correction or repeat must not remove a cancellation queued on the main thread.
+    private fun replyInFlight() = replyProgress?.get()?.let { it != ReplyProgress.WAITING } == true
+
+    // A touch choice can silence background noise before a transcript arrives.
+    // A delivered result, including a queued cancellation, takes precedence.
     private fun answering() = (state == State.CONFIRMING || state == State.CLARIFYING) &&
-        replyPending?.get() != true && current(step)
+        replyProgress?.get() != ReplyProgress.DELIVERED && current(step)
 
     fun repeatPrompt() {
-        if (manual || !answering()) return
+        if (manual || replyInFlight() || !answering()) return
         endSpeech()
+        prompt(question)
+    }
+
+    // Take a displayed question out of the speech pipeline before changing it.
+    // Invalidate callbacks first, then stop both providers. Keep the original
+    // request deadline and directory snapshot, never the previous approval.
+    private fun continueByTouch() {
+        turn.revokeApproval()
+        endSpeech()
+        if (!manual) cleanup { audio.release() }
+        manual = true
+        session = null
+    }
+
+    internal fun useTouch() {
+        if (manual || (state != State.CONFIRMING && state != State.CLARIFYING) || !current(step)) return
+        // A delivered reply could be a cancellation or a correction. Never
+        // let it dispatch behind a menu or reuse its previous approval.
+        if (replyProgress?.get() == ReplyProgress.DELIVERED) return cancel()
+        continueByTouch()
         prompt(question)
     }
 
     fun chooseAction(action: CommandType) {
         if (!answering() || action !in options.actions) return
-        endSpeech()
+        continueByTouch()
         reviseAction(action)
     }
 
     fun changeRecipient() {
         if (!answering()) return
-        endSpeech()
+        continueByTouch()
         conversation = Conversation(action = conversation.action)
         clarifications = 0
         advance()
     }
 
-    fun selectContact(contactId: String) {
+    fun selectContact(contactId: String) = selectContact(contactId, spoken = false)
+
+    private fun selectContact(contactId: String, spoken: Boolean) {
         if (state != State.CLARIFYING || !answering() || options.people.none { it.id == contactId }) return
         val directory = commandParser.snapshot()
         if (directory !== questionDirectory) return fail(strings.getString(R.string.nav_changed))
@@ -486,7 +518,7 @@ class VoiceInteractionManager internal constructor(
             val person = directory.singleOrNull { it.id == contactId } ?: return
             conversation.copy(person = person)
         } else conversation.select(contactId) ?: return
-        endSpeech()
+        if (spoken) endSpeech() else continueByTouch()
         conversation = selection
         clarifications = 0
         advance()
@@ -566,7 +598,7 @@ class VoiceInteractionManager internal constructor(
     fun confirm() = approve(spoken = false)
 
     private fun approve(spoken: Boolean) {
-        if (!spoken && replyPending?.get() == true) return
+        if (!spoken && replyInFlight()) return
         val request = conversation
         if (state != State.CONFIRMING || !current(step)) return
         if (!turn.consumeApproval(spoken, config.confirmationTimeoutMs.toLong())) {
@@ -647,7 +679,7 @@ class VoiceInteractionManager internal constructor(
     private fun endSpeech() {
         // Invalidate queued recognition, synthesis and playback replies before stopping providers.
         step++
-        replyPending = null
+        replyProgress = null
         main.removeCallbacksAndMessages(null)
         if (manual) return
         cleanup { speechRecognizer.stop() }

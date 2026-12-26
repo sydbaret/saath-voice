@@ -411,6 +411,28 @@ class ContactEditorPersistenceTest {
         assertEquals(first.copy(whatsAppNumber = null), people.loadAll().single())
     }
 
+    @Test fun namesakesNeedDistinctReviewedNumbersAndVoiceMustPresentBoth() = runTest {
+        val first = Contact("Maya", whatsAppNumber = "+12025550123")
+        people.save(first)
+        val vm = editor()
+        val draft = ContactDraft("Maya", whatsAppNumber = "+13105550123")
+        val review = vm.submit(draft) as EditorState.Editing
+        assertEquals(draft.whatsAppNumber, review.numberToReview)
+        assertEquals(listOf(first), people.loadAll())
+        vm.reviewNumber(review, true)
+        assertEquals(EditorState.Saved, vm.state.first { it !is EditorState.Editing || !it.saving })
+        reopen()
+        val matches = parser.resolve("video call Maya")
+        assertEquals(Resolution.MULTIPLE, matches.outcome)
+        assertEquals(listOf(first.whatsAppNumber, draft.whatsAppNumber), matches.matches.map { it.whatsAppNumber })
+        val third = editor()
+        val duplicate = third.submit(draft) as EditorState.Editing
+        third.reviewNumber(duplicate, true)
+        val rejected = third.state.first { it !is EditorState.Editing || !it.saving } as EditorState.Editing
+        assertEquals(R.string.whatsapp_number_taken, rejected.error)
+        assertEquals(2, people.loadAll().size)
+    }
+
     @Test fun concurrentEditorsCannotLinkTheSameNumberEvenAfterExplicitReview() = runTest {
         val first = editor()
         val second = editor()

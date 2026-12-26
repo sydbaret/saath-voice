@@ -26,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -203,9 +204,15 @@ internal fun ContactForm(
             SelectionContainer { Text(source, style = MaterialTheme.typography.bodyMedium) }
         }
         if (state.error == R.string.nickname_conflict) EditorError(R.string.nickname_conflict)
-        Column(verticalArrangement = Arrangement.spacedBy(SaathSize.regular)) {
+        val fields = remember { BringIntoViewRequester() }
+        var enteringName by remember { mutableStateOf(false) }
+        val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(enteringName, keyboard) {
+            if (enteringName && keyboard > 0) fields.bringIntoView()
+        }
+        Column(Modifier.bringIntoViewRequester(fields), verticalArrangement = Arrangement.spacedBy(SaathSize.regular)) {
             EditorField(
-                R.string.hint_exact_name, draft.exactName, state.editable, next = true,
+                R.string.hint_exact_name, draft.exactName, state.editable, next = true, onFocus = { enteringName = it },
                 help = R.string.contact_help, error = state.error?.takeIf { it == R.string.err_exact_name_required }
             ) { change(draft.copy(exactName = it)) }
             EditorField(
@@ -295,10 +302,7 @@ internal fun NicknameForm(
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.gutter)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val ending = draft.whatsAppNumber.takeIf(String::isNotEmpty)?.let {
-                stringResource(R.string.whatsapp_number_ending, it.takeLast(4))
-            }
-            Identity(draft.exactName, ending, draft.portrait)
+            Identity(draft.exactName, draft.whatsAppNumber.ifEmpty { null }, draft.portrait)
         }
         when (val error = state.error) {
             R.string.widget_permission_missing, R.string.str_microphone_required -> {
@@ -430,12 +434,20 @@ private fun EditorField(
     error: Int? = null,
     phone: Boolean = false,
     next: Boolean = false,
+    onFocus: (Boolean) -> Unit = {},
     update: (String) -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(SaathSize.tiny)) {
+    val field = remember { BringIntoViewRequester() }
+    if (phone && focused && error == null) {
+        val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(keyboard) {
+            if (keyboard > 0) field.bringIntoView()
+        }
+    }
+    Column(Modifier.bringIntoViewRequester(field), verticalArrangement = Arrangement.spacedBy(SaathSize.tiny)) {
         SaathField(
-            value, update, label, Modifier.onFocusChanged { focused = it.hasFocus },
+            value, update, label, Modifier.onFocusChanged { focused = it.hasFocus; onFocus(focused) },
             enabled = enabled, isError = error != null,
             keyboardOptions = KeyboardOptions(
                 capitalization = if (phone) KeyboardCapitalization.None else KeyboardCapitalization.Words,

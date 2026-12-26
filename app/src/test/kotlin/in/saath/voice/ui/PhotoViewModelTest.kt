@@ -43,7 +43,8 @@ class PhotoViewModelTest {
     }
     @Test fun touchSelectPhotoSetsPreview() = runTest {
         val person = people.loadAll().first()
-        vm.touchSelectPhoto(person.id)
+        vm.touchSelectPerson(person.id)
+        assertTrue(vm.touchSelectPhoto(person))
         val state = vm.state.value
         assertNotNull(state.photoPreview)
         assertEquals(person, state.photoPreview!!.person)
@@ -51,7 +52,8 @@ class PhotoViewModelTest {
     }
     @Test fun onPhotoPickedUpdatesUri() = runTest {
         val person = people.loadAll().first()
-        vm.touchSelectPhoto(person.id)
+        vm.touchSelectPerson(person.id)
+        assertTrue(vm.touchSelectPhoto(person))
         val mockUri = mock(Uri::class.java)
         `when`(mockUri.toString()).thenReturn("content://photos/1")
         vm.onPhotoPicked(mockUri)
@@ -61,7 +63,8 @@ class PhotoViewModelTest {
     }
     @Test fun changingPhotoOrRecipientRequiresFreshReview() = runTest {
         val (first, second) = people.loadAll()
-        vm.touchSelectPhoto(first.id)
+        vm.touchSelectPerson(first.id)
+        assertTrue(vm.touchSelectPhoto(first))
         assertFalse(vm.currentPhoto(vm.state.value.photoPreview!!))
         val uri = mock(Uri::class.java)
         vm.onPhotoPicked(uri)
@@ -80,9 +83,26 @@ class PhotoViewModelTest {
         assertNull(vm.state.value.photoPreview)
     }
 
+    @Test fun interruptedPhotoReviewCannotResurfaceOrSendFromALatePickerResult() = runTest {
+        val (person, other) = people.loadAll()
+        vm.touchSelectPerson(person.id)
+        assertFalse(vm.touchSelectPhoto(other))
+        assertTrue(vm.touchSelectPhoto(person))
+        vm.foregroundLost(choosingPhoto = true)
+        vm.onPhotoPicked(mock(Uri::class.java))
+        val review = vm.state.value.photoPreview!!
+        assertTrue(vm.currentPhoto(review))
+        vm.foregroundLost()
+        vm.onPhotoPicked(mock(Uri::class.java))
+        assertFalse(vm.currentPhoto(review))
+        assertNull(vm.state.value.photoPreview)
+        assertNull(vm.state.value.selectedPerson)
+    }
+
     @Test fun dismissPhotoPreviewClearsState() = runTest {
         val person = people.loadAll().first()
-        vm.touchSelectPhoto(person.id)
+        vm.touchSelectPerson(person.id)
+        assertTrue(vm.touchSelectPhoto(person))
         vm.dismissPhotoPreview()
         val state = vm.state.value
         assertNull(state.photoPreview)

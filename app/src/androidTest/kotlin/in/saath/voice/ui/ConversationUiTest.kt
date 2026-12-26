@@ -161,7 +161,8 @@ class ConversationUiTest {
         button(R.string.choose_voice).performScrollTo().performClick()
         button(R.string.change_person).performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle {
-            assertEquals(listOf(HomeEvent.Answer(10, Reply.Choose(CommandType.VOICE_CALL)),
+            assertEquals(listOf(HomeEvent.Answer(10, Reply.UseTouch),
+                HomeEvent.Answer(10, Reply.Choose(CommandType.VOICE_CALL)),
                 HomeEvent.Answer(10, Reply.ChangePerson)), events)
             panel.value = first.copy(cue = VoicePanel.Cue.TRANSCRIBING,
                 options = first.options.copy(revision = 12, person = "Second", number = null))
@@ -178,9 +179,37 @@ class ConversationUiTest {
         compose.runOnIdle { panel.value = panel.value.copy(cue = VoicePanel.Cue.LISTENING) }
         button(R.string.open_whatsapp).performScrollTo().assertIsEnabled().assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle {
-            assertEquals(3, events.size)
+            assertEquals(4, events.size)
             assertEquals(HomeEvent.Answer(12, Reply.Confirm), events.last())
         }
+    }
+
+    @Test fun switchingToTouchDuringProcessingKeepsThePersonAndRequiresAFreshTap() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val events = mutableListOf<HomeEvent>()
+        val request = PromptOptions(41, person = "Maya", action = CommandType.VIDEO_CALL, number = "+12025550123")
+        val panel = mutableStateOf(VoicePanel.Confirm("Review", VoicePanel.Cue.TRANSCRIBING, options = request))
+        compose.setContent {
+            SaathTheme {
+                VoiceInteractionPanel(panel = panel.value) { event ->
+                    events.add(event)
+                    if (event == HomeEvent.Answer(41, Reply.UseTouch)) {
+                        panel.value = VoicePanel.Confirm("Review", options = request.copy(revision = 42, manual = true))
+                    }
+                }
+            }
+        }
+        fun button(id: Int) = compose.onNode(hasText(app.getString(id)) and hasClickAction())
+        button(R.string.open_whatsapp).performScrollTo().assertIsNotEnabled()
+        button(R.string.use_touch).assertIsEnabled().performClick()
+        button(R.string.use_touch).assertDoesNotExist()
+        compose.onNode(hasContentDescription(app.getString(R.string.repeat_question))).assertDoesNotExist()
+        compose.onNode(hasText("Maya")).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("+12025550123")).performScrollTo().assertIsDisplayed()
+        assertEquals(listOf(HomeEvent.Answer(41, Reply.UseTouch)), events)
+        compose.mainClock.advanceTimeBy(1000)
+        button(R.string.open_whatsapp).performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(HomeEvent.Answer(42, Reply.Confirm), events.last()) }
     }
 
     @Test fun quickSecondTapOnARecipientCannotOpenWhatsApp() {

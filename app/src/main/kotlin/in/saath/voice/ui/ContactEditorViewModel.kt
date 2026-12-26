@@ -408,8 +408,14 @@ internal class ContactEditorViewModel(
                 }
                 if (contact.exactName != before?.exactName) {
                     val exact = Contact.normalized(contact.exactName)
-                    if (proposed.any { it.id != targetId && Contact.normalized(it.exactName) == exact } ||
-                        parser.resolveAlias(contact.exactName, proposed).matches.any { it.id != targetId }
+                    // Two people can share a display name when each has a separately
+                    // reviewed number. Alias conflicts and unlinked duplicates still
+                    // require correction. The repository enforces number uniqueness.
+                    val namesakes = proposed.filter { it.id != targetId && Contact.normalized(it.exactName) == exact }
+                    if (namesakes.any { it.whatsAppNumber == null || contact.whatsAppNumber == null } ||
+                        parser.resolveAlias(contact.exactName, proposed).matches.any {
+                            it.id != targetId && Contact.normalized(it.exactName) != exact
+                        }
                     ) throw AliasConflict()
                 }
             }

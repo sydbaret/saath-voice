@@ -28,7 +28,7 @@
     <string name="remove_nickname">সরান</string>
     <string name="save_failed">সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="saving">সেভ করা হচ্ছে…</string>
-    <string name="search_hint">নাম বা ডাকনাম</string>
+    <string name="search_hint">নাম, ডাকনাম বা নম্বর</string>
     <string name="speech_failed">এখন কথা শোনা যাচ্ছে না। আবার চেষ্টা করুন।</string>
     <string name="ui_back">ফিরে যান</string>
     <string name="ui_close">বন্ধ করুন</string>
