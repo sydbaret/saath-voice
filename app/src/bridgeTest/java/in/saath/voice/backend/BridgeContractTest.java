@@ -33,6 +33,10 @@ public class BridgeContractTest {
             while (manager.getState().getValue().getConnecting() && System.nanoTime() < until) Thread.sleep(25);
             var state = manager.getState().getValue();
             assertTrue("Bridge state " + state.getIssue(), state.getConnected());
+            // Exceed the fixture's HTTP keep-alive timeout over ADB. A closed
+            // transport must not invalidate the still active paired session.
+            Thread.sleep(7500);
+            instrumentation.runOnMainSync(() -> manager.setForeground(true));
             byte[] audio = Arrays.copyOf(AudioRecorderKt.wavHeader(16000, 960000), 960044);
             Files.write(wav.toPath(), audio);
             String reply = client.speechToTextMultipart(wav, "bn-IN", "saaras:v4", "transcribe")
@@ -42,6 +46,7 @@ public class BridgeContractTest {
             byte[] prompt = client.textToSpeechBulbul(transcript, "bn-IN", "priya", 1.0, "wav", 15000)
                     .get(15, TimeUnit.SECONDS);
             assertArrayEquals(audio, prompt);
+            assertTrue("Foreground check lost authorization", manager.getState().getValue().getConnected());
         } finally {
             instrumentation.runOnMainSync(manager::unpair);
             assertTrue(wav.delete());

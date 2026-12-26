@@ -64,6 +64,7 @@ async function bridge(t, { key = testKey, upstream, timeoutMs, clock = Date.now 
   });
   assert.equal(pair.status, 200);
   assert.equal(pair.headers.get('cache-control'), 'no-store');
+  assert.equal(pair.headers.get('connection'), 'close');
   const { credential } = await pair.json();
   assert.ok(credential);
   const headers = { 'X-Pairing-Credential': credential };

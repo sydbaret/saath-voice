@@ -20,6 +20,10 @@ function createApp({ apiKey, fetchImpl = fetch, timeoutMs = 12_000, sessions = p
   app.disable('etag');
   app.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    // ADB reverse can leave a pooled socket apparently usable after Node's
+    // idle timeout. Close each local exchange explicitly so the next turn
+    // uses a fresh TLS connection without ever retrying a paid request.
+    res.set('Connection', 'close');
     // This local Android bridge has no browser clients.
     if (req.headers.origin || ![HOST, 'localhost'].includes(req.hostname)) {
       return fail(res, 403, 'FORBIDDEN', 'Local clients only.');

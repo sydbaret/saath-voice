@@ -38,7 +38,15 @@ async function test() {
     assert.equal(body.text, 'সুপ্রভাত');
     return Response.json({ audios: [recording.toString('base64')] });
   } });
-  const server = https.createServer(tls, fixture).listen(0, '127.0.0.1');
+  let checkedSession = false;
+  const server = https.createServer(tls, (req, res) => {
+    if (req.method === 'GET' && req.url === '/session') {
+      res.on('finish', () => { checkedSession = res.statusCode === 200; });
+    }
+    fixture(req, res);
+  });
+  server.keepAliveTimeout = 5000;
+  server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const port = 'tcp:44319';
   let mapped = false;
@@ -56,7 +64,8 @@ async function test() {
       throw new Error('Device assertion failed');
     }
     assert.equal(count, 2);
-    console.log('Android HTTPS pairing, full 30-second WAV, Bengali transcript and audio round trip passed.');
+    assert.equal(checkedSession, true, 'Expected the foreground check after the idle interval');
+    console.log('Android HTTPS pairing, idle session check, full 30-second WAV, Bengali transcript and audio round trip passed.');
   } finally {
     sessions.close();
     server.close();
