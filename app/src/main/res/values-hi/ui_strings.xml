@@ -7,7 +7,7 @@
     <string name="connection_failed">कनेक्शन नहीं हुआ। USB केबल और Saath ब्रिज जाँचें।</string>
     <string name="contact_help">नाम ठीक वैसे लिखें जैसे WhatsApp पर दिखता है। बाकी जानकारी वैकल्पिक है।</string>
     <string name="delete_failed">हटा नहीं सके। फिर कोशिश करें।</string>
-    <string name="home_example">सहेजे हुए नाम से कहने का उदाहरण “%s”</string>
+    <string name="home_example">सहेजे हुए नाम के बाद “की चैट खोलो” बोलें।</string>
     <string name="home_question">किससे बात करनी है?</string>
     <string name="home_speak">बोलने के लिए दबाएँ</string>
     <string name="language_bn">বাংলা</string>

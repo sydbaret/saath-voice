@@ -7,7 +7,7 @@
     <string name="connection_failed">সংযোগ করা যায়নি। USB কেবল ও Saath ব্রিজ পরীক্ষা করুন।</string>
     <string name="contact_help">WhatsApp-এ যেভাবে নামটি দেখায় ঠিক সেভাবে লিখুন। বাকি তথ্য ঐচ্ছিক।</string>
     <string name="delete_failed">মুছতে পারিনি। আবার চেষ্টা করুন।</string>
-    <string name="home_example">সেভ করা নাম দিয়ে বলার উদাহরণ “%s”</string>
+    <string name="home_example">সেভ করা নামের পরে “চ্যাট খোলো” বলুন।</string>
     <string name="home_question">কার সঙ্গে কথা বলবেন?</string>
     <string name="home_speak">কথা বলতে চাপুন</string>
     <string name="language_bn">বাংলা</string>

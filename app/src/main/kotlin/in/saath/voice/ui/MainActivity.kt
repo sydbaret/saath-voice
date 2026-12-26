@@ -151,9 +151,7 @@ private fun HomeScreen(modifier: Modifier = Modifier, state: HomeState, event: (
             Microphone(onSpeak = { event(HomeEvent.Speak) })
             Text(stringResource(R.string.home_speak), color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            val example = if (state.language == Language.BENGALI) R.string.home_command_bn else R.string.home_command_hi
-            val hint = if (state.hasContacts) stringResource(R.string.home_example, stringResource(example))
-                else stringResource(R.string.home_empty)
+            val hint = stringResource(if (state.hasContacts) R.string.home_example else R.string.home_empty)
             Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
         }

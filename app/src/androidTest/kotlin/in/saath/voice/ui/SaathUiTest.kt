@@ -21,7 +21,11 @@ class SaathUiTest {
     private fun label(id: Int) = compose.activity.getString(id)
 
     private fun awaitNode(matcher: SemanticsMatcher): SemanticsNodeInteraction {
-        compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
+        // During an Activity transition there can briefly be no Compose root.
+        // Keep waiting for exactly one match under the same deadline.
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(matcher).fetchSemanticsNodes(atLeastOneRootRequired = false).size == 1
+        }
         return compose.onNode(matcher)
     }
 
@@ -55,6 +59,8 @@ class SaathUiTest {
         awaitNode(hasText(label(R.string.err_exact_name_required))).assertExists()
         awaitNode(hasText(label(R.string.hint_exact_name)) and hasSetTextAction()).performTextInput(name)
         tap(R.string.btn_save)
+        awaitNode(hasText(label(R.string.home_example))).assertExists()
+        compose.onAllNodes(hasText(name, substring = true)).assertCountEquals(0)
         tap(R.string.btn_find_contact)
         awaitNode(hasText(name)).assertExists()
         listOf(R.string.edit_person, R.string.teach_person, R.string.delete_person).forEach { id ->

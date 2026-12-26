@@ -19,6 +19,15 @@ class CommandSafetyTest {
     private val repository = Mockito.mock(ContactRepository::class.java)
     private val parser by lazy { CommandParser(repository, SpeechConfiguration(context)) }
 
+    @Test fun homeScreenChatInstructionsLeadToOneMatchingContact() {
+        val person = Contact("Nora", "Nora", "नोरा", "নোরা")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(person))
+        for (phrase in listOf("नोरा की चैट खोलो", "নোরা চ্যাট খোলো", "Nora open chat")) {
+            assertEquals(phrase, CommandType.OPEN_CHAT, parser.parse(phrase).action)
+            assertEquals(phrase, person.id, parser.resolve(phrase).matches.single().id)
+        }
+    }
+
     @Test fun wordBoundariesAndMixedLanguage() {
         assertEquals(CommandType.UNKNOWN, parser.parse(null).action)
         assertEquals(CommandType.UNKNOWN, parser.parse("recall").action)

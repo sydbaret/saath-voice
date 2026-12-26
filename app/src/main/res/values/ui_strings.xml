@@ -7,7 +7,7 @@
     <string name="connection_failed">Could not connect. Check the USB connection and the Saath bridge.</string>
     <string name="contact_help">Enter the name exactly as it appears in WhatsApp. The other fields are optional.</string>
     <string name="delete_failed">Could not delete. Please try again.</string>
-    <string name="home_example">Example with a saved name “%s”</string>
+    <string name="home_example">Say a saved name followed by “open chat”.</string>
     <string name="home_question">Who would you like to reach?</string>
     <string name="home_speak">Tap to speak</string>
     <string name="language_bn">বাংলা</string>
@@ -33,8 +33,6 @@
     <string name="ui_close">Close</string>
     <string name="ui_loading">Getting ready…</string>
     <string name="ui_retry">Try again</string>
-    <string name="home_command_hi" translatable="false">माया की चैट खोलो</string>
-    <string name="home_command_bn" translatable="false">মায়াকে খুঁজে দাও</string>
     <string name="contact_storage_notice">These contacts stay on this device. Uninstalling Saath or clearing its data removes them. Android backup and device transfer exclude them.</string>
     <string name="contact_changed">The saved contact changed. Reload the latest version before editing again. Reloading discards this draft.</string>
     <string name="unreadable_import">Some older data could not be read. You can keep the original on this device and review it in Contacts.</string>
