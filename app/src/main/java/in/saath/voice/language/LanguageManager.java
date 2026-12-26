@@ -11,6 +11,9 @@ public class LanguageManager {
         String code = prefs.getString("lang_code", "hi");
         return "bn".equals(code) ? Language.BENGALI : Language.HINDI;
     }
+    public String getCurrentCode() {
+        return prefs.getString("lang_code", "hi");
+    }
     public void setLanguage(Language lang) {
         prefs.edit().putString("lang_code", lang.getCode()).apply();
     }

@@ -44,3 +44,50 @@ WhatsApp navigation requires explicit permission to use an Android Accessibility
 ## Project status
 
 Saath is an early prototype for the **Sarvam Year-End Hackathon · Call Family More** track. The Android build and local tests pass. Live speech recognition and WhatsApp navigation still need end-to-end testing on a physical phone.
+
+## Architecture & Sarvam Integration
+
+### Pipeline
+1. **VoiceInteractionManager** receives audio via `AudioRecorder` → `SpeechRecognizer`.
+2. **CommandParser** parses the transcript into an `InterpretedCommand` and resolves a `Contact` via `ContactRepository` / `ContactResolver`.
+3. **ConfirmationParser** asks the user to confirm before action.
+4. On confirmation, **WhatsAppNavigationFSM** drives the accessibility-based WhatsApp flow.
+5. **BackendClient** talks to `127.0.0.1:4319` over HTTP for Sarvam APIs.
+   - `SaarasSpeechRecognizer` (provider `saaras`) uses `saaras:v4` in `transcribe` mode via `speechToTextMultipart`.
+   - `BulbulSpeechSynthesizer` (provider `bulbul`) uses `bulbul:v3` via `textToSpeechBulbul`.
+6. **AudioPlaybackManager** plays synthesized speech and cleans up temp WAV files on completion.
+
+### Setup
+1. Ensure the backend server is running on `127.0.0.1:4319` and reachable from the Android device.
+2. Grant microphone and accessibility permissions.
+3. Build: `rm -rf .gradle build && ./gradlew clean assembleDebug`
+4. Install the generated APK (`app/build/outputs/apk/debug/app-debug.apk`).
+
+### Backend requirements
+- HTTP server at `http://127.0.0.1:4319`.
+- Endpoints: `/health`, `/pairing-credential`, `/speech-to-text`, `/text-to-speech`.
+- No API keys leave the backend; the Android app sends an `X-Pairing-Credential` header.
+- Network must be available; the app checks connectivity via `ConnectivityManager`.
+
+### Known limitations
+- WhatsApp navigation is a prototype using accessibility-node scanning; it does not handle dynamic UI changes or deep link failures.
+- Speech recognition falls back to Android ASR when `saaras` is unavailable.
+- Synthesis uses a single temp WAV file in cache; cleanup relies on `MediaPlayer` completion.
+- E2E on physical devices (Hindi/Bengali) is not yet validated; no emulator or device is currently attached.
+- Diagnostics log provider, model, language, response time, request status, and aggregate usage to Logcat (no PII, keys, or raw transcripts).
+
+### Implemented vs planned
+| Feature | Status |
+|---|---|
+| Hindi/Bengali spoken commands | Implemented |
+| Sarvam Saaras v4 transcription | Implemented |
+| Sarvam Bulbul v3 synthesis | Implemented |
+| WhatsApp contact search & open chat | Implemented |
+| Contact resolution by relationship | Implemented |
+| Confirmation FSM with retry | Implemented |
+| Accessibility-based WhatsApp navigation | Implemented (prototype) |
+| Quick Settings tile & home-screen widget | Implemented |
+| Settings / disconnect / unpair | Implemented |
+| E2E on physical device | Planned / blocked |
+| Multi-language expansion beyond Hindi/Bengali | Planned |
+| LLM-based contact matching | Not in scope (Phase 4) |

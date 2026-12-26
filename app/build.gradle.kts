@@ -1,5 +1,5 @@
 plugins {
-  alias(libs.plugins.android.application)
+  id("com.android.application") version "9.0.1"
 }
 
 android {
@@ -24,19 +24,21 @@ android {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
-
-  sourceSets {
-    getByName("main") {
-      java.srcDirs("build/generated/source/r/debug")
-    }
-  }
 }
 
 dependencies {
+  implementation("com.google.code.gson:gson:2.10.1")
   implementation("androidx.core:core-ktx:1.12.0")
   implementation("androidx.appcompat:appcompat:1.6.1")
   implementation("androidx.lifecycle:lifecycle-runtime:2.6.2")
   implementation("androidx.activity:activity:1.8.2")
+  testImplementation("androidx.test:core:1.6.1")
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.mockito:mockito-core:5.11.0")
+  testImplementation("org.mockito:mockito-inline:5.2.0")
+  testImplementation("org.robolectric:robolectric:4.11.1")
+  androidTestImplementation("androidx.test.ext:junit:1.1.5")
+  androidTestImplementation("androidx.test:core:1.6.1")
+  androidTestImplementation("androidx.test:runner:1.6.1")
+  androidTestImplementation("org.mockito:mockito-core:5.11.0")
 }

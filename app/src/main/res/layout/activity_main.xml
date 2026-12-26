@@ -28,6 +28,13 @@
         android:layout_margin="8dp"/>
 
     <Button
+        android:id="@+id/btn_manage_contacts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/btn_manage_contacts"
+        android:layout_margin="8dp"/>
+
+    <Button
         android:id="@+id/btn_find_contact"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -39,6 +46,20 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/btn_stop"
+        android:layout_margin="8dp"/>
+
+    <Button
+        android:id="@+id/btn_settings"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/btn_settings"
+        android:layout_margin="8dp"/>
+
+    <TextView
+        android:id="@+id/tv_backend_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/voice_backend_status_default"
         android:layout_margin="8dp"/>
 
     <ImageButton

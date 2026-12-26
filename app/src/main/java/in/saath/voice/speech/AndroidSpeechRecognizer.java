@@ -4,19 +4,41 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
+import in.saath.voice.config.SpeechConfiguration;
 import java.util.ArrayList;
 import java.util.List;
 public class AndroidSpeechRecognizer implements SpeechRecognizer {
     private final Context context;
+    private String language = "hi-IN";
+    private android.speech.SpeechRecognizer lastRecognizer;
     public AndroidSpeechRecognizer(Context context) {
         this.context = context.getApplicationContext();
+    }
+    @Override
+    public void configure(SpeechConfiguration config) {
+        if (config != null) {
+            this.language = config.getLanguageCode();
+        }
+    }
+    @Override
+    public String getProviderName() {
+        return "android";
+    }
+    @Override
+    public boolean isAvailable() {
+        return true;
+    }
+    @Override
+    public void setLanguage(String language) {
+        this.language = language;
     }
     @Override
     public void startListening(SpeechResultListener listener) {
         android.speech.SpeechRecognizer recognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(context);
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+        lastRecognizer = recognizer;
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) {}
             @Override public void onBeginningOfSpeech() {}
@@ -38,5 +60,12 @@ public class AndroidSpeechRecognizer implements SpeechRecognizer {
             @Override public void onEvent(int eventType, Bundle params) {}
         });
         recognizer.startListening(intent);
+    }
+    @Override
+    public void stop() {
+        if (lastRecognizer != null) {
+            lastRecognizer.cancel();
+            lastRecognizer = null;
+        }
     }
 }
