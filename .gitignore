@@ -14,3 +14,14 @@
 .cxx
 local.properties
 backend/.env
+
+# Local speech bridge installation, diagnostics and private configuration
+/backend/node_modules/
+/backend/.env.*
+!/backend/.env.example
+**/sarvam-api-key.txt
+/CheckContext.java
+*.class
+*.jks
+*.keystore
+*.p12
