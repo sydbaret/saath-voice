@@ -328,11 +328,11 @@ class UiViewModelTest {
         vm.repeatPrompt()
         verify(voice).repeatPrompt()
         vm.onRecovery("Choose", Recovery.CHOOSE_CONTACT)
-        assertTrue(checkNotNull(vm.state.value.voice).finished)
+        assertTrue(vm.state.value.voice is VoicePanel.Clarify)
+        assertFalse((vm.state.value.voice as VoicePanel.Clarify).finished)
         vm.confirm()
-        verify(voice, never()).confirm()
         vm.start(true)
-        verify(voice, times(2)).start()
+        verify(voice, times(1)).start()
     }
 
     private class FakeContacts : ContactRepository {

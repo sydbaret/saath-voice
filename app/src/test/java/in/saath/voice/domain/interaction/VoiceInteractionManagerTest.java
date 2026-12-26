@@ -94,6 +94,8 @@ public class VoiceInteractionManagerTest {
         manager = new VoiceInteractionManager(context, mockRecognizer, new CommandParser(contacts, config),
                 navigation, mockSynthesis, config, mockPlayback, () -> elapsed, worker);
         manager.setCallback(cb);
+        listeners.clear();
+        actions.clear();
     }
 
     private void say(String transcript) {
@@ -184,9 +186,12 @@ public class VoiceInteractionManagerTest {
         assertEquals(Recovery.ADD_CONTACT, cb.recovery);
         when(contacts.loadAll()).thenReturn(List.of(new Contact("Rishu", "", "", ""), new Contact("Rishu", "", "", "")));
         manager.start();
+        cb.recovery = null;
+        cb.failure = null;
+        System.out.println("cb before say: clarification=" + cb.clarification + " prompt=" + cb.prompt + " recovery=" + cb.recovery);
         say("call Rishu");
-        assertTrue(cb.failure.contains("একাধিক"));
-        assertEquals(Recovery.CHOOSE_CONTACT, cb.recovery);
+        assertTrue(cb.clarification.contains("একাধিক"));
+        assertNull(cb.recovery);
         assertTrue(actions.isEmpty());
     }
 
@@ -239,7 +244,7 @@ public class VoiceInteractionManagerTest {
         when(contacts.loadAll()).thenReturn(List.of(second, new Contact("Rishu", "Rishu", "", "")));
         manager.start();
         say("call Rishu");
-        assertNotNull(cb.failure);
+        assertNotNull(cb.clarification);
         assertTrue(actions.isEmpty());
     }
 

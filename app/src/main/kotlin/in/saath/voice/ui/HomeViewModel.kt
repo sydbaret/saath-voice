@@ -108,6 +108,16 @@ internal class HomeViewModel(
         if (state.value.voice is VoicePanel.Confirm) voice.confirm()
     }
 
+    fun selectContact(contactId: String) {
+        if (state.value.voice !is VoicePanel.Clarify) return
+        voice.selectContact(contactId)
+    }
+
+    fun cancelSelection() {
+        if (state.value.voice !is VoicePanel.Clarify) return
+        voice.cancelSelection()
+    }
+
     fun repeatPrompt() {
         if (state.value.voice is VoicePanel.Confirm) voice.repeatPrompt()
     }
@@ -150,7 +160,10 @@ internal class HomeViewModel(
         show(panel.copy(cue = VoicePanel.Cue.PROMPT, tapReason = reason))
     }
 
-    override fun onRecovery(reason: String, recovery: Recovery) = show(VoicePanel.Error(reason, recovery))
+    override fun onRecovery(reason: String, recovery: Recovery) = when (recovery) {
+        Recovery.CHOOSE_CONTACT -> show(VoicePanel.Clarify(reason))
+        else -> show(VoicePanel.Error(reason, recovery))
+    }
     override fun onConfirmation(prompt: String) = show(VoicePanel.Confirm(prompt))
     override fun onPerformingAction() = show(VoicePanel.Acting)
     override fun onSuccess(result: String) = show(VoicePanel.Success(result))

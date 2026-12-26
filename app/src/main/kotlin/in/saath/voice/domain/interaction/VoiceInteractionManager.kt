@@ -85,6 +85,7 @@ class VoiceInteractionManager internal constructor(
     private var retries = 0
     private var clarifications = 0
     private var cancelNavigation: Runnable? = null
+    private var clarifyingCommand: InterpretedCommand? = null
     private var step = 0L
     private val timeout = Runnable { expire() }
 
@@ -281,8 +282,10 @@ class VoiceInteractionManager internal constructor(
                 incomplete = null
                 return clarify(strings.getString(R.string.safety_one_person))
             }
-            resolution.needsUserSelection() ->
-                return fail(strings.getString(R.string.voice_multiple_contacts), Recovery.CHOOSE_CONTACT)
+            resolution.needsUserSelection() -> {
+                clarifyingCommand = command
+                return clarify(strings.getString(R.string.voice_multiple_contacts))
+            }
             resolution.needsTeach() || match == null || match.exactName.isBlank() ->
                 return fail(strings.getString(R.string.voice_contact_missing), Recovery.ADD_CONTACT)
         }
@@ -427,6 +430,21 @@ class VoiceInteractionManager internal constructor(
         callback?.onCancelled()
     }
 
+    fun selectContact(contactId: String) {
+        if (state != State.CLARIFYING) return
+        val command = clarifyingCommand ?: return
+        val snapshot = commandParser.snapshot()
+        val contact = snapshot.find { it.id == contactId }
+            ?: return fail(strings.getString(R.string.voice_contact_missing), Recovery.ADD_CONTACT)
+        val request = Request(command, contact.id, contact.exactName)
+        incomplete = null
+        pending = request
+        state = State.CONFIRMING
+        askConfirmation(request)
+    }
+
+    fun cancelSelection() = cancel()
+
     fun release() {
         callback = null
         reset()
@@ -454,6 +472,7 @@ class VoiceInteractionManager internal constructor(
         scan = null
         incomplete = null
         pending = null
+        clarifyingCommand = null
         retries = 0
         clarifications = 0
         endSpeech()

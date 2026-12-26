@@ -92,13 +92,18 @@ class MainActivity : AppCompatActivity() {
                 else if (model.requestPermission()) microphone.launch(Manifest.permission.RECORD_AUDIO)
             HomeEvent.Confirm -> model.confirm()
             HomeEvent.Repeat -> model.repeatPrompt()
-            HomeEvent.Retry, HomeEvent.Correct, HomeEvent.Create -> {
+            is HomeEvent.Retry -> {
                 model.dismiss()
-                handle(when (event) {
-                    HomeEvent.Retry -> HomeEvent.Speak
-                    HomeEvent.Correct -> HomeEvent.Find
-                    else -> HomeEvent.Add
-                })
+                handle(HomeEvent.Speak)
+            }
+            is HomeEvent.Correct -> {
+                model.selectContact(event.contactId)
+                model.dismiss()
+                handle(HomeEvent.Find)
+            }
+            is HomeEvent.Create -> {
+                model.dismiss()
+                handle(HomeEvent.Add)
             }
             HomeEvent.Stop -> model.dismiss()
             HomeEvent.Permissions -> {
@@ -115,7 +120,20 @@ internal fun consumeVoiceShortcut(intent: Intent, locked: Boolean): Boolean {
     return requested && !locked
 }
 
-private enum class HomeEvent { Language, Settings, Add, Find, Speak, Confirm, Stop, Permissions, Repeat, Retry, Correct, Create }
+private sealed interface HomeEvent {
+    data object Language : HomeEvent
+    data object Settings : HomeEvent
+    data object Add : HomeEvent
+    data object Find : HomeEvent
+    data object Speak : HomeEvent
+    data object Confirm : HomeEvent
+    data object Stop : HomeEvent
+    data object Permissions : HomeEvent
+    data object Repeat : HomeEvent
+    data object Retry : HomeEvent
+    data class Correct(val contactId: String) : HomeEvent
+    data object Create : HomeEvent
+}
 
 @Composable
 private fun HomeScreen(modifier: Modifier = Modifier, state: HomeState, event: (HomeEvent) -> Unit) {
@@ -268,12 +286,17 @@ private fun VoiceInteractionPanel(modifier: Modifier = Modifier, panel: VoicePan
                 if (panel is VoicePanel.Confirm) {
                     OutlinedButton(onClick = { event(HomeEvent.Repeat) }) { Text(stringResource(R.string.repeat_question)) }
                 }
+                if (panel is VoicePanel.Clarify) {
+                    OutlinedButton(onClick = { event(HomeEvent.Correct("")) }) { Text(stringResource(R.string.btn_find_contact)) }
+                }
                 if (panel is VoicePanel.Error || panel is VoicePanel.Unavailable) {
                     val recovery = (panel as? VoicePanel.Error)?.recovery ?: Recovery.CHOOSE_CONTACT
                     if (recovery != Recovery.RETRY) {
                         val add = recovery == Recovery.ADD_CONTACT
-                        OutlinedButton(onClick = { event(if (add) HomeEvent.Create else HomeEvent.Correct) }) {
-                            Text(stringResource(if (add) R.string.btn_add_person else R.string.btn_find_contact))
+                        if (add) {
+                            OutlinedButton(onClick = { event(HomeEvent.Create) }) {
+                                Text(stringResource(R.string.btn_add_person))
+                            }
                         }
                     }
                 }
