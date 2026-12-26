@@ -1,72 +1,53 @@
 # Saath · साथ · সাথী
 
-**A multilingual Android app and voice assistant for everyday phone tasks.**
+Saath helps Hindi and Bengali speakers find a saved contact and open WhatsApp. It can interpret requests to find a contact, open a chat, or make a voice or video call. **You choose the recipient and press the call button yourself in WhatsApp.** A matching display name alone cannot establish who owns an account.
 
-Calling family should be as simple as saying a name. Saath is for people who know what they want to do on their phone but find English menus or unfamiliar screens hard to navigate.
+## Try Saath
 
-## One task, two ways to get there
+1. On Android 10 or later, choose Hindi or Bengali. Add a contact with the name shown in WhatsApp. You can add a pronunciation, relationship or nickname. Teach Once checks the name against your saved contacts before accepting it.
+2. Tap the microphone in the app, on the home-screen widget or in Quick Settings. Allow microphone access when asked. Wait for the listening cue before speaking.
+3. Say the name and intended action. Review both before confirming. You can cancel, try again, add a missing contact or choose between matches. If Saath cannot finish reading the confirmation aloud, use the on-screen controls.
+4. Once WhatsApp opens, find the intended person and verify the chat. For a call, choose voice or video yourself. Saath cannot verify who answered or whether a call connected.
 
-- **In the app**, choose a language, save the names your family uses at home and review what Saath can do. Large, visible controls let you confirm a call or stop it with a tap.
-- **By voice**, tap the home-screen microphone or Quick Settings tile and say what you need. Saath looks for a saved contact and asks you to confirm before opening WhatsApp. You can answer aloud or tap the screen.
+For example, after saving the corresponding name or relationship, try the following.
 
-Use whichever feels easier at each step. The microphone listens only when you start a request or respond to a prompt.
-
-## A family call in two languages
-
-| Step | हिन्दी · Hindi | বাংলা · Bengali |
+| Intent | हिन्दी | বাংলা |
 |---|---|---|
-| Ask for a video call | रिशु को वीडियो कॉल करो। | রিশুকে ভিডিও কল করো। |
-| Saath checks the name | रिशु को वीडियो कॉल करूँ? | রিশুকে ভিডিও কল করব? |
+| Ask for a video call | माँ को वीडियो कॉल करो | মাকে ভিডিও কল করো |
 | Confirm | हाँ | হ্যাঁ |
 | Cancel | नहीं | না |
 
-If the name is unclear or the conversation changes before the call request, Saath stops. You can also ask it to find a chat without making a call.
+The optional accessibility service checks visible WhatsApp controls and labels during a confirmed handoff. It does not type, select recipients or press buttons. Screen information stays on the phone. You can decline in Saath or turn the service off in Android settings. Contacts stay in local Room storage. Backup rules exclude the contact database, legacy records and pairing preferences. If an old contact could not be imported, review the recovery notice before removing any app data.
 
-## Try the Android app
+## Speech options
 
-Saath supports Hindi and Bengali on Android 10 or later. The first launch uses Bengali on a Bengali device and Hindi otherwise. Switch languages from the home screen. The selected language also applies to recognition and spoken prompts.
+Android speech is the default. Installed recognition and synthesis engines determine language support and whether audio leaves the phone. The optional [Sarvam bridge setup and API checks](backend/README.md) explain how to pair with a trusted computer over USB. Sarvam receives submitted recordings (up to 30 seconds) and prompts, which may contain names. The app does not sync contact lists or WhatsApp screens to the bridge.
 
-1. Add a contact using the name shown in WhatsApp. You can also save pronunciations, a relationship and nicknames. Contacts stay in the app’s local Room database.
-2. Tap the microphone, the home-screen widget or the Quick Settings tile. Android will ask for microphone access if needed. Saath uses the phone’s speech recognition and text-to-speech services by default. The installed speech engine determines language availability and network use.
-3. Say the action and the name. You can ask to find a contact, open a chat or request a voice or video call. Confirm the name and action by voice or on screen. Cancel if they are wrong.
-4. To use WhatsApp navigation, enable Saath in Android Accessibility settings. The service looks for the visible WhatsApp contact picker, a single matching contact and the expected conversation. If any step is unclear, use WhatsApp manually.
-
-WhatsApp controls vary by version and language. A successful call request means Saath tapped the matching call button. WhatsApp may ask for another confirmation. Live calls, microphone quality and screen compatibility still need physical-device testing. Camera, photo sharing, Maps, Photos and YouTube shortcuts remain outside the implemented command set.
+Keep the Sarvam API key **only on the computer**. Pair with the public Saath-bridge.txt certificate and the one-time code. Both the Android client and bridge must support protocol 2. If the bridge restarts, transfer its new public certificate and pair again. A disconnected session returns to Android speech. No failed speech request is automatically replayed.
 
 ## Build and verify
 
-Use Android SDK platform 36 and JDK 17 or 21. Run these commands from the project root.
+Use JDK 17 or 21, the Android SDK platform and build tools for API 36, and the Gradle wrapper. Set ANDROID_HOME or use an untracked local.properties. From the project root run
 
 ```sh
-./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleRelease
-./gradlew build
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease build
+./verify-release.sh
+(cd backend && npm ci --ignore-scripts && npm test)
 ```
 
-The installable debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. The release APK at `app/build/outputs/apk/release/app-release-unsigned.apk` requires signing before installation.
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. The optimized release APK at `app/build/outputs/apk/release/app-release-unsigned.apk` needs external signing before installation. The release check enforces a 5 MiB unsigned APK budget. See [release gates and verification evidence](ENGINEERING_REMEDIATION.md) before distributing a build.
 
-For the Compose tests, connect a disposable emulator with an empty Saath contact list and microphone permission initially denied. Run `./gradlew :app:connectedDebugAndroidTest`. These tests change the app language and exercise contact editing, search, deletion and permission denial. They do not place calls.
+On a disposable emulator with an empty app database and microphone permission initially denied, run `./gradlew :app:connectedDebugAndroidTest`. These tests change language, edit synthetic contacts and exercise permissions and pairing controls. The [Android-to-Node contract](backend/README.md#verification) runs separately. Only the explicitly requested live provider test costs Sarvam credits.
 
-## Architecture
+## Project guide
 
-The Android project keeps one Gradle module, `:app`, under the `in.saath.voice` namespace.
+The Android app uses the single Gradle module `:app` and namespace `in.saath.voice`.
 
-- `ui` contains Compose Material 3 screens and ViewModels that expose StateFlow. The home screen and voice shortcuts use the same interaction manager.
-- `domain` contains contact and command models, parsing, contact resolution and the voice interaction state machine. The manager checks the contact again at confirmation.
-- `data/local` imports the two legacy SharedPreferences contact formats in a Room transaction. A migration marker prevents a later restart from restoring deleted contacts. A malformed import leaves the source in place.
-- `data/remote` defines the Retrofit speech API. The Android speech adapters handle recognition, synthesis, cancellation and temporary audio cleanup.
-- `accessibility` adapts Android window events to the WhatsApp navigation state machine. Automated tests simulate WhatsApp windows.
-- `di` wires the app with Koin. The database and repository are shared. Each voice panel owns its session and playback resources.
+- `ui` contains Material 3 screens and ViewModels with StateFlow. Saved contact drafts are revalidated against current storage when written.
+- `domain` contains command parsing, contact resolution and conversation rules. VoiceTurn controls deadlines and authorization. The interaction manager rechecks contact identity before opening WhatsApp.
+- `data/local` owns Room storage and transactional import from legacy SharedPreferences. Valid rows migrate independently. Rejected records remain recoverable.
+- `speech`, `audio`, `backend` and `data/remote` handle provider choice, private temporary audio, cancellation and the paired HTTPS Retrofit client.
+- `accessibility` and `adapter` handle the WhatsApp handoff and feedback. Automated tests use synthetic windows.
+- `di` wires dependencies with Koin. The top-level `backend/` directory contains the optional Node service.
 
-## Optional Sarvam bridge
-
-Saath uses Android speech by default. When you choose **Connect to Sarvam**, the local bridge can forward recordings of up to 30 seconds to [Saaras for transcription](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) and spoken prompts, including names, to [Bulbul for speech synthesis](https://docs.sarvam.ai/api-reference/text-to-speech/convert). The bridge does not sync your contact list.
-
-1. Use Node.js 22 or later. Connect one Android device with USB debugging enabled and authorize it for ADB.
-2. Stop any previous Saath bridge on port 4319. From the project root, run `cd backend && ./start.sh`. Enter your Sarvam API key at the hidden terminal prompt, or supply it through the server's `SARVAM_API_KEY` environment variable. Keep the key off the phone and out of source control.
-3. Keep the terminal open. The script runs `adb reverse tcp:4319 tcp:4319` so the phone can reach the computer's loopback address. If ADB was unavailable, run that command once the device is connected.
-4. In Saath settings, tap **Connect to Sarvam**. Reconnect after restarting the bridge because each process generates a new pairing credential.
-
-Check `http://127.0.0.1:4319/health` on the computer. A true `speechAvailable` flag means a key is configured. Only a speech request checks account access and credits. If you run `node server.js` without a key, the flag is false, speech requests with a pairing credential return HTTP 503, and Saath keeps Android speech selected.
-
-Run `npm test` in `backend/` to test both routes on temporary local ports with simulated Sarvam responses. The tests require no API key.
+[Original audit](ENGINEERING_AUDIT.md) · [Changes by finding and remaining verification](ENGINEERING_REMEDIATION.md)
