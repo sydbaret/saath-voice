@@ -20,6 +20,7 @@ import `in`.saath.voice.language.LanguageManager
 import `in`.saath.voice.speech.SpeechRecognizer
 import `in`.saath.voice.speech.SpeechResultListener
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -280,6 +281,45 @@ class UiViewModelTest {
         assertTrue(editing().draft.nicknames.isEmpty())
     }
 
+    @Test fun latePermissionLoadAndNicknameCallbacksCannotStartAfterAbandonment() = runTest {
+        val vm = HomeViewModel(language, people, backend, voice)
+        assertTrue(vm.requestPermission())
+        vm.foregroundLost()
+        vm.permissionResult(true, false)
+        assertTrue(vm.requestPermission())
+        advanceTimeBy(30_001)
+        vm.permissionResult(true, false)
+        assertEquals(VoicePanel.PermissionDenied, vm.state.value.voice)
+        people.snapshots.value = null
+        vm.start(true)
+        advanceTimeBy(10_001)
+        assertEquals(VoicePanel.Unavailable, vm.state.value.voice)
+        people.snapshots.value = emptyList()
+        verify(voice, never()).start()
+
+        val editor = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle())
+        assertTrue(editor.requestSpeech(false))
+        assertFalse(editor.requestSpeech(true))
+        editor.foregroundLost()
+        editor.permissionResult(true)
+        assertTrue(editor.requestSpeech(false))
+        advanceTimeBy(30_001)
+        editor.permissionResult(true)
+        verify(speech, never()).startListening(any())
+    }
+
+    @Test fun returningToSaathEndsObservationAndNeverReplaysIt() = runTest {
+        val vm = HomeViewModel(language, people, backend, voice)
+        vm.onPerformingAction()
+        vm.foregroundLost()
+        assertEquals(VoicePanel.Acting, vm.state.value.voice)
+        vm.returned()
+        vm.returned()
+        verify(voice).cancel()
+        verify(voice, never()).start()
+        assertNull(vm.state.value.voice)
+    }
+
     @Test fun restoredLockedOrDuplicatePermissionResultsNeverStartASecondCapture() = runTest {
         val model = HomeViewModel(language, people, backend, voice)
         model.permissionResult(granted = true, locked = false)
@@ -335,17 +375,187 @@ class UiViewModelTest {
         verify(voice, times(1)).start()
     }
 
+    @Test fun rejectedPendingNicknameCanBeCorrectedAndSavedImmediately() = runTest {
+        people.save(Contact("First", nicknamesList = listOf("Shared")))
+        val person = Contact("Second")
+        people.save(person)
+        val saved = SavedStateHandle()
+        val vm = ContactEditorViewModel(person.id, people, speech, parser, saved)
+        val attempt = ContactDraft("Updated", hindi = "नया", newNickname = "shared")
+        vm.change(attempt)
+        vm.save()
+        assertEquals(EditorState.Editing(attempt, error = R.string.nickname_conflict), vm.state.value)
+        assertEquals(person, people.loadAll().last())
+        vm.change(attempt.copy(newNickname = "Unique"))
+        vm.save()
+        assertEquals(EditorState.Saved, vm.state.value)
+        assertEquals("नया", people.loadAll().last().hindiPronunciation)
+        assertEquals(person.id, parser.resolve("call Unique").matches.single().id)
+        assertEquals(EditorState.Saved, ContactEditorViewModel(person.id, people, speech, parser, saved).state.value)
+    }
+
+    @Test fun duplicateDisplayNameRequiresCorrectionEvenWhenCaseAndSpacingDiffer() = runTest {
+        people.save(Contact("First Person"))
+        val vm = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle())
+        val draft = ContactDraft(" FIRST   person ", spokenName = "Two")
+        vm.change(draft)
+        vm.save()
+        assertEquals(EditorState.Editing(draft, error = R.string.nickname_conflict), vm.state.value)
+        vm.change(draft.copy(exactName = "Second Person"))
+        vm.save()
+        assertEquals(EditorState.Saved, vm.state.value)
+        assertEquals("Second Person", parser.resolve("call Two").matches.single().exactName)
+    }
+
+    @Test fun storageFailureDuringTeachingOrSaveKeepsAnEditableDraft() = runTest {
+        val vm = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle())
+        val draft = ContactDraft("Person", newNickname = "Short")
+        vm.change(draft)
+        people.readFailure = java.io.IOException()
+        vm.addNickname("Short")
+        assertEquals(EditorState.Editing(draft, error = R.string.save_failed), vm.state.value)
+        people.readFailure = null
+        people.saveFailure = java.io.IOException()
+        vm.save()
+        assertEquals(EditorState.Editing(draft, error = R.string.save_failed), vm.state.value)
+        people.saveFailure = null
+        vm.save()
+        assertEquals(EditorState.Saved, vm.state.value)
+        assertEquals(listOf("Short"), people.loadAll().single().nicknamesList)
+    }
+
+    @Test fun interruptedSaveReleasesTheEditorForRetry() = runTest {
+        val vm = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle())
+        val draft = ContactDraft("Original")
+        vm.change(draft)
+        people.saveFailure = CancellationException()
+        vm.save()
+        val state = vm.state.value as EditorState.Editing
+        assertFalse(state.saving)
+        assertEquals(draft, state.draft)
+        people.saveFailure = null
+        vm.change(draft.copy(exactName = "Corrected"))
+        vm.save()
+        assertEquals("Corrected", people.loadAll().single().exactName)
+    }
+
+    @Test fun staleDraftIsRetainedAndCannotOverwriteTheLatestVersion() = runTest {
+        val original = Contact("Original")
+        people.save(original)
+        val vm = ContactEditorViewModel(original.id, people, speech, parser, SavedStateHandle())
+        val draft = ContactDraft("My changes")
+        vm.change(draft)
+        people.save(original.copy(exactName = "Newer"))
+        vm.save()
+        assertEquals(EditorState.Editing(draft, error = R.string.contact_changed, stale = true), vm.state.value)
+        vm.save()
+        assertEquals("Newer", people.loadAll().single().exactName)
+        vm.reload()
+        assertEquals(EditorState.Editing(ContactDraft("Newer")), vm.state.value)
+    }
+
+    @Test fun unusableAndConflictingVariationsCannotBeApprovedOrStealAnExistingName() = runTest {
+        val parent = Contact("Parent", relationships = "mother", spokenName = "Old Name")
+        people.save(parent)
+        val vm = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle())
+        for (alias in listOf("the", "cancel", "no", "call", "!!!", "New, old   NAME", "New, মা", "New, new")) {
+            vm.change(ContactDraft("Second", languageVariations = alias))
+            vm.save()
+            val rejected = vm.state.value as EditorState.Editing
+            assertEquals(alias, R.string.nickname_conflict, rejected.error)
+            assertFalse(rejected.saving)
+            assertEquals(listOf(parent), people.loadAll())
+        }
+        vm.change(ContactDraft("Second", languageVariations = "Sun, Moon"))
+        vm.save()
+        assertEquals(EditorState.Saved, vm.state.value)
+        val other = ContactEditorViewModel(parent.id, people, speech, parser, SavedStateHandle())
+        other.change(ContactDraft("Parent", relationship = "Moon"))
+        other.save()
+        assertEquals(R.string.nickname_conflict, (other.state.value as EditorState.Editing).error)
+        assertEquals(parent, people.loadAll().first())
+    }
+
+    @Test fun searchUsesOnlyVerifiedAliasesIncludingEachNewPronunciation() = runTest {
+        val legacy = Contact("First", languageVariations = "Unreviewed")
+        people.save(legacy)
+        val list = ContactsViewModel(people)
+        fun search(term: String): List<Contact> {
+            list.search(term)
+            return (list.state.value as ContactsState.Ready).filtered
+        }
+        assertTrue(search("Unreviewed").isEmpty())
+        val vm = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle())
+        vm.change(ContactDraft("Second", languageVariations = "Sun,  Moon"))
+        vm.save()
+        assertEquals("Second", search("moon").single().exactName)
+        assertTrue(search("sun, moon").isEmpty())
+    }
+
+    @Test fun directorySearchFindsEquivalentRelationshipSpellings() = runTest {
+        val first = Contact("One", relationships = "father")
+        val second = Contact("Two", nicknamesList = listOf("বাবা"))
+        people.save(first)
+        people.save(second)
+        val vm = ContactsViewModel(people)
+        for (term in listOf("बाबा", "বাবাকে", "বাবার", "father")) {
+            vm.search(term)
+            assertEquals(term, listOf(first, second), (vm.state.value as ContactsState.Ready).filtered)
+        }
+    }
+
+    @Test fun preexistingAmbiguityCanBeRepairedOneFormAtATime() = runTest {
+        // The name and teaching forms expose different fields. A legacy collision in a
+        // hidden field must not prevent either form from repairing the other one.
+        val first = Contact("Same", relationships = "mother")
+        val second = Contact("Same", relationships = "মা")
+        people.save(first)
+        people.save(second)
+        val edit = ContactEditorViewModel(second.id, people, speech, parser, SavedStateHandle())
+        val initial = (edit.state.value as EditorState.Editing).draft
+        edit.change(initial.copy(exactName = "Distinct"))
+        edit.save()
+        assertEquals(EditorState.Saved, edit.state.value)
+        assertTrue(parser.resolve("call mother").needsUserSelection())
+        val teach = ContactEditorViewModel(second.id, people, speech, parser, SavedStateHandle())
+        val updated = (teach.state.value as EditorState.Editing).draft
+        teach.change(updated.copy(relationship = "Coach"))
+        teach.save()
+        assertEquals(EditorState.Saved, teach.state.value)
+        assertEquals(first, parser.resolve("call mother").matches.single())
+        assertEquals(second.id, parser.resolve("call Coach").matches.single().id)
+    }
+
+    @Test fun cancelledUnchangedSaveDoesNotDiscardLaterCorrectionsOnRecreation() = runTest {
+        val contact = Contact("First")
+        people.save(contact)
+        val saved = SavedStateHandle()
+        val edit = ContactEditorViewModel(contact.id, people, speech, parser, saved)
+        people.saveFailure = CancellationException()
+        edit.save()
+        val corrected = ContactDraft("Corrected")
+        edit.change(corrected)
+        val restored = ContactEditorViewModel(contact.id, people, speech, parser, saved)
+        assertEquals(EditorState.Editing(corrected), restored.state.value)
+    }
+
     private class FakeContacts : ContactRepository {
+        var saveFailure: Exception? = null
+        var readFailure: Exception? = null
         val snapshots = MutableStateFlow<List<Contact>?>(emptyList())
         override val contacts = snapshots.filterNotNull()
         override val repairs = MutableStateFlow<List<ContactRepair>>(emptyList())
-        override fun loadAll() = snapshots.value.orEmpty()
+        override fun loadAll(): List<Contact> {
+            readFailure?.let { throw it }
+            return snapshots.value.orEmpty()
+        }
         override suspend fun save(contact: Contact) {
             snapshots.value = loadAll().filterNot { it.id == contact.id } + contact
         }
         override suspend fun startRecovery() = Unit
         override suspend fun saveEdit(original: Contact?, replacement: Contact, repairKey: String?,
                                     validate: (List<Contact>) -> Unit) {
+            saveFailure?.let { throw it }
             if (loadAll().find { it.id == replacement.id } != original) throw StaleContact()
             validate(loadAll().filterNot { it.id == replacement.id } + replacement)
             save(replacement)

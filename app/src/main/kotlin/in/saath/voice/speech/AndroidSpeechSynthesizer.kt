@@ -1,6 +1,7 @@
 package `in`.saath.voice.speech
 
 import android.content.Context
+import android.media.AudioFormat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,9 +38,29 @@ internal class AndroidSpeechSynthesizer(
         }
 
         val progress = object : UtteranceProgressListener() {
+            // Some Android engines supply raw PCM as well as the file. Explicit
+            // digital silence is a failed prompt even when the engine says done.
+            @Volatile private var silence: Byte? = null
+            @Volatile private var receivedSignal = false
+            override fun onBeginSynthesis(utteranceId: String?, sampleRateInHz: Int, audioFormat: Int, channelCount: Int) {
+                if (utteranceId != id.toString()) return
+                silence = when (audioFormat) {
+                    AudioFormat.ENCODING_PCM_16BIT -> 0
+                    AudioFormat.ENCODING_PCM_8BIT -> Byte.MIN_VALUE
+                    else -> null
+                }
+            }
+            override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) {
+                val zero = silence ?: return
+                if (utteranceId == id.toString() && audio?.any { it != zero } == true) receivedSignal = true
+            }
             override fun onStart(utteranceId: String?) = Unit
             override fun onDone(utteranceId: String?) {
-                main.post { finish(true) }
+                val valid = utteranceId == id.toString() && (silence == null || receivedSignal)
+                main.post { finish(valid) }
+            }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                main.post { finish(false) }
             }
             @Deprecated("Required for older TTS engines")
             override fun onError(utteranceId: String?) {
@@ -51,7 +72,9 @@ internal class AndroidSpeechSynthesizer(
         try {
             engine = TextToSpeech(app) { status ->
                 main.post {
-                    if (id != generation) return@post
+                    // Some services can repeat the initialization callback after a reconnect.
+                    // Never overwrite a prompt or submit a second synthesis.
+                    if (id != generation || output != null) return@post
                     val tts = engine ?: return@post
                     try {
                         if (status != TextToSpeech.SUCCESS ||

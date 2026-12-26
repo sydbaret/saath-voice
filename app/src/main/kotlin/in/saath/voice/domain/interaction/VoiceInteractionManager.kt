@@ -7,9 +7,13 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.MainThread
 import `in`.saath.voice.R
+import `in`.saath.voice.adapter.ConversationPrompts
 import `in`.saath.voice.adapter.message
 import `in`.saath.voice.audio.AudioPlaybackManager
+import `in`.saath.voice.backend.BackendConnectionManager
+import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.config.SpeechConfiguration
+import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.command.CommandParser
 import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.domain.command.InterpretedCommand
@@ -20,6 +24,8 @@ import `in`.saath.voice.speech.SpeechRecognizer
 import `in`.saath.voice.speech.SpeechResultListener
 import `in`.saath.voice.speech.SpeechSynthesisProvider
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +45,9 @@ class VoiceInteractionManager internal constructor(
     private val config: SpeechConfiguration,
     private val audio: PromptAudio,
     clock: ElapsedClock,
-    worker: CoroutineDispatcher
+    worker: CoroutineDispatcher,
+    private val backend: BackendConnectionManager?,
+    private val owner: VoiceOwner
 ) {
     @JvmOverloads
     constructor(
@@ -51,14 +59,19 @@ class VoiceInteractionManager internal constructor(
         config: SpeechConfiguration,
         playbackManager: AudioPlaybackManager,
         clock: ElapsedClock = ElapsedClock(SystemClock::elapsedRealtime),
-        worker: CoroutineDispatcher = Dispatchers.Default
+        worker: CoroutineDispatcher = Dispatchers.Default,
+        backend: BackendConnectionManager? = null,
+        owner: VoiceOwner = VoiceOwner()
     ) : this(context, speechRecognizer, commandParser, navigation, synthesisProvider, config,
-        AndroidPromptAudio(context, playbackManager), clock, worker)
+        AndroidPromptAudio(context, playbackManager), clock, worker, backend, owner)
 
     interface InteractionCallback {
         fun onListening()
         fun onUnderstanding(raw: String)
         fun onIdentifyingContact(contactName: String)
+        fun onQuestion(text: String, confirming: Boolean, options: PromptOptions) {
+            if (confirming) onConfirmation(text) else onIdentifyingContact(text)
+        }
         fun onConfirmation(prompt: String)
         fun onPerformingAction()
         fun onSuccess(result: String)
@@ -70,22 +83,28 @@ class VoiceInteractionManager internal constructor(
         fun onRecovery(reason: String, recovery: Recovery) = onFailure(reason)
     }
 
-    private data class Request(val command: InterpretedCommand, val id: String, val name: String)
-    private enum class State { IDLE, LISTENING, CLARIFYING, CONFIRMING, VERIFYING, NAVIGATING }
+    private enum class State { IDLE, LISTENING, RESOLVING, CLARIFYING, CONFIRMING, VERIFYING, NAVIGATING }
 
     private val turn = VoiceTurn(clock)
+    private var session: BackendState? = null
+    private var replyPending: AtomicBoolean? = null
+    // A pending file delivery must run even after cancellation so the file can be discarded.
+    private val fileDelivery = Handler(Looper.getMainLooper())
     private val scans = CoroutineScope(worker)
     private var scan: Job? = null
     private var strings = context
+    private lateinit var prompts: ConversationPrompts
     private val main = Handler(Looper.getMainLooper())
     private var callback: InteractionCallback? = null
     private var state = State.IDLE
-    private var pending: Request? = null
-    private var incomplete: InterpretedCommand? = null
+    private var conversation = Conversation()
+    private var question = ""
+    private var questionDirectory: List<Contact>? = null
+    var options = PromptOptions()
+        private set
     private var retries = 0
     private var clarifications = 0
     private var cancelNavigation: Runnable? = null
-    private var clarifyingCommand: InterpretedCommand? = null
     private var step = 0L
     private val timeout = Runnable { expire() }
 
@@ -98,16 +117,25 @@ class VoiceInteractionManager internal constructor(
         strings = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
             setLocale(Locale.forLanguageTag(config.languageCode))
         })
+        prompts = ConversationPrompts(strings, config)
         if (!PermissionManager.hasRecordAudio(context)) {
             callback?.onFailure(strings.getString(R.string.str_microphone_required))
             return
         }
+        if (!context.canInteract()) return fail(strings.getString(R.string.safety_locked))
+        session = backend?.state?.value
+        if (session?.speechReady == false) return fail(strings.getString(SpeechFailure.DISCONNECTED.message))
+        if (!owner.acquire(this)) return fail(strings.getString(SpeechFailure.BUSY.message))
         turn.start()
         state = State.LISTENING
-        speechRecognizer.stop()
-        synthesisProvider.stop()
-        speechRecognizer.setLanguage(config.languageCode)
-        listen()
+        try {
+            speechRecognizer.stop()
+            synthesisProvider.stop()
+            speechRecognizer.setLanguage(config.languageCode)
+            listen()
+        } catch (_: RuntimeException) {
+            fail(strings.getString(R.string.speech_failed))
+        }
     }
 
     private fun expire() {
@@ -119,10 +147,21 @@ class VoiceInteractionManager internal constructor(
         fail(strings.getString(message))
     }
 
+    fun providerChanged() {
+        if (state != State.IDLE && session != backend?.state?.value) {
+            fail(strings.getString(SpeechFailure.DISCONNECTED.message))
+        }
+    }
+
     private fun current(token: Long): Boolean {
         if (token != step || state == State.IDLE) return false
-        if (turn.isLive()) return true
-        expire()
+        when {
+            !turn.isLive() -> expire()
+            !context.canInteract() -> fail(strings.getString(R.string.safety_locked))
+            session != backend?.state?.value -> providerChanged()
+            !PermissionManager.hasRecordAudio(context) -> fail(strings.getString(R.string.str_microphone_required))
+            else -> return true
+        }
         return false
     }
 
@@ -143,8 +182,13 @@ class VoiceInteractionManager internal constructor(
         val reply = state != State.LISTENING
         val startMs = if (reply) config.confirmationTimeoutMs else config.maxDurationMs
         if (!phase(startMs.toLong())) return
+        val pending = AtomicBoolean()
+        replyPending = pending
         try {
             speechRecognizer.startListening(object : SpeechResultListener {
+                private val transcript = AtomicReference<String?>()
+                private val conflicting = AtomicBoolean()
+                private val refused = AtomicBoolean()
                 private var ready = false
                 private var capturing = false
                 private var transcribing = false
@@ -160,14 +204,17 @@ class VoiceInteractionManager internal constructor(
                 }
 
                 override fun onSpeechStarted() {
+                    pending.set(true)
                     main.post {
                         if (!current(token) || capturing || transcribing) return@post
                         capturing = true
+                        turn.replyStarted()
                         if (phase(config.maxDurationMs.toLong())) showListening()
                     }
                 }
 
                 override fun onTranscribing() {
+                    pending.set(true)
                     main.post {
                         if (!current(token) || transcribing) return@post
                         transcribing = true
@@ -176,25 +223,36 @@ class VoiceInteractionManager internal constructor(
                 }
 
                 override fun onResult(result: String) {
+                    pending.set(true)
+                    if (ConfirmationParser.parse(result) == ConfirmationParser.Answer.CANCELLED) refused.set(true)
+                    if (!transcript.compareAndSet(null, result)) {
+                        if (transcript.get() != result) conflicting.set(true)
+                        return
+                    }
                     main.post {
                         if (!current(token)) return@post
-                        endSpeech()
-                        when (state) {
-                            State.LISTENING, State.CLARIFYING -> handleRequest(result.trim())
-                            State.CONFIRMING -> handleAnswer(result)
-                            else -> Unit
+                        if (conflicting.get()) {
+                            if (refused.get()) cancel() else voiceFailed(strings.getString(SpeechFailure.UNCERTAIN.message))
+                            return@post
                         }
+                        endSpeech()
+                        handleRequest(result.trim())
                     }
                 }
 
                 override fun onFailure(failure: SpeechFailure) {
+                    pending.set(true)
+                    conflicting.set(true)
                     main.post { if (current(token)) voiceFailed(strings.getString(failure.message)) }
                 }
 
                 override fun onError(error: String) {
+                    pending.set(true)
+                    conflicting.set(true)
                     main.post {
                         if (!current(token)) return@post
-                        val message = if (speechRecognizer.isAvailable) R.string.speech_failed else R.string.voice_engine_missing
+                        val available = runCatching { speechRecognizer.isAvailable }.getOrDefault(false)
+                        val message = if (available) R.string.speech_failed else R.string.voice_engine_missing
                         voiceFailed(strings.getString(message))
                     }
                 }
@@ -205,46 +263,101 @@ class VoiceInteractionManager internal constructor(
     }
 
     private fun handleRequest(raw: String) {
-        val token = step
-        callback?.onUnderstanding(raw)
-        if (!current(token)) return
-        val response = commandParser.parse(raw)
-        if (response.action == CommandType.CANCEL || response.isNegated) return cancel()
-        val previous = incomplete
-        // Carry a field only into an answer that supplies the other one. A full request replaces both.
-        val command = when {
-            response.conflictingRecipients -> response
-            previous == null -> response
-            previous.action != CommandType.UNKNOWN && response.action == CommandType.UNKNOWN ->
-                commandParser.parse(previous.rawInput + " " + raw)
-            previous.action == CommandType.UNKNOWN && response.action != CommandType.UNKNOWN &&
-                response.contactName.isNullOrBlank() && response.relationship.isNullOrBlank() ->
-                commandParser.parse(raw + " " + previous.rawInput)
-            else -> response
+        val reply = state != State.LISTENING
+        val content = if (reply) ConfirmationParser.correction(raw) else raw
+        when (ConfirmationParser.parse(raw)) {
+            ConfirmationParser.Answer.CANCELLED ->
+                if (ConfirmationParser.parse(content) != ConfirmationParser.Answer.AMBIGUOUS) return cancel()
+            ConfirmationParser.Answer.CONFIRMED -> if (state == State.CONFIRMING) return approve(spoken = true)
+                else if (reply) return unclear()
+            ConfirmationParser.Answer.AMBIGUOUS -> Unit
         }
-        if (command.isNegated || command.action == CommandType.CANCEL) return cancel()
-        if (command.conflictingRecipients) {
-            incomplete = null
-            return clarify(strings.getString(R.string.safety_one_person))
-        }
-        if (command.action == CommandType.UNKNOWN) {
-            val candidate = commandParser.recipient(raw)
-            return lookup(candidate) { resolution ->
-                incomplete = candidate.copy(action = CommandType.UNKNOWN).takeIf { resolution.matches.size == 1 }
-                val fallback = if (incomplete == null) R.string.voice_repeat_request else R.string.safety_which_action
-                askFor("action", fallback)
+        if (reply && ConfirmationParser.uncertain(raw)) return voiceFailed(strings.getString(SpeechFailure.UNCERTAIN.message))
+        if (reply && ConfirmationParser.repeat(raw)) return repeatPrompt()
+        if (state == State.CLARIFYING && options.people.isNotEmpty()) {
+            val index = ConfirmationParser.ordinal(raw)
+            if (index >= 0) {
+                val choice = options.people.getOrNull(index) ?: return unclear()
+                return selectContact(choice.id)
             }
         }
-        if (command.contactName.isNullOrBlank() && command.relationship.isNullOrBlank()) {
-            incomplete = command
-            return askFor("recipient", R.string.voice_which_contact)
+
+        val response = commandParser.parseTurn(content)
+        if (response.action == CommandType.CANCEL || response.isNegated) return cancel()
+        if (response.conflictingRecipients) {
+            conversation = Conversation(action = response.action)
+            return clarify(strings.getString(R.string.safety_one_person))
         }
-        lookup(command) { resolution -> identify(command, resolution) }
+        val hasPerson = response.contactName != null || response.relationship != null
+        if (!hasPerson && response.action == CommandType.UNKNOWN) return unclear()
+        if (!hasPerson) return reviseAction(response.action)
+
+        // Invalidate the displayed answer before resolving a correction, including a slow scan.
+        val token = step
+        turn.revokeApproval()
+        state = State.RESOLVING
+        callback?.onUnderstanding(raw)
+        if (!current(token)) return
+        val action = response.action.takeUnless { it == CommandType.UNKNOWN } ?: conversation.action
+        val query = response.copy(action = if (action == CommandType.UNKNOWN) CommandType.CALL else action)
+        lookup(query) { result ->
+            conversation = Conversation(action)
+            when {
+                result.needsClarification() -> clarify(strings.getString(R.string.safety_one_person))
+                result.matches.isEmpty() && action == CommandType.UNKNOWN -> unclear()
+                result.matches.isEmpty() -> fail(strings.getString(R.string.voice_contact_missing), Recovery.ADD_CONTACT)
+                else -> {
+                    conversation = conversation.withMatches(query, result.matches)
+                    clarifications = 0
+                    advance()
+                }
+            }
+        }
     }
 
-    private fun askFor(field: String, fallback: Int) {
-        clarify(config.getClarificationTemplate(field, config.languageCode)
-            ?.takeIf { it.isNotBlank() } ?: strings.getString(fallback))
+    private fun reviseAction(action: CommandType) {
+        turn.revokeApproval()
+        val prior = conversation
+        val query = prior.query
+        // Only FIND accepts substrings. Never silently promote one to an exact call.
+        if (query?.action == CommandType.FIND && action != CommandType.FIND) {
+            state = State.RESOLVING
+            val exact = query.copy(action = action)
+            lookup(exact) { result ->
+                val selected = prior.person
+                if (selected == null || selected !in result.matches) {
+                    conversation = Conversation(action)
+                } else {
+                    conversation = prior.copy(action = action, query = exact, candidates = result.matches)
+                }
+                advance()
+            }
+        } else {
+            conversation = prior.withAction(action)
+            advance()
+        }
+    }
+
+    private fun unclear() {
+        if ("saaras" == speechRecognizer.providerName) {
+            return voiceFailed(strings.getString(SpeechFailure.UNCERTAIN.message))
+        }
+        if (state == State.CONFIRMING) {
+            if (++retries > config.maxConfirmationRetries) return fail(strings.getString(R.string.voice_no_response))
+            return prompt(if (retries == 1) strings.getString(R.string.str_confirmation_retry) + " " + question else question)
+        }
+        if (state == State.CLARIFYING) return clarify(question)
+        clarify(strings.getString(R.string.voice_repeat_request))
+    }
+
+    private fun advance() {
+        retries = 0
+        if (conversation.person?.exactName?.isBlank() == true) return fail(strings.getString(R.string.nav_changed))
+        val text = prompts.question(conversation)
+        if (conversation.question != Conversation.Question.CONFIRM) return clarify(text)
+        clarifications = 0
+        state = State.CONFIRMING
+        prompt(text)
     }
 
     // Room publishes a new immutable list on every edit. Discard a background result if its
@@ -252,6 +365,8 @@ class VoiceInteractionManager internal constructor(
     private fun lookup(command: InterpretedCommand, complete: (ResolutionResult) -> Unit) {
         val token = step
         val snapshot = commandParser.snapshot()
+        if (questionDirectory != null && snapshot !== questionDirectory) return fail(strings.getString(R.string.nav_changed))
+        questionDirectory = snapshot
         if (snapshot.size < BACKGROUND_THRESHOLD) {
             val result = commandParser.resolve(command, snapshot) {}
             if (current(token)) complete(result)
@@ -275,63 +390,64 @@ class VoiceInteractionManager internal constructor(
         }
     }
 
-    private fun identify(command: InterpretedCommand, resolution: ResolutionResult) {
-        val match = resolution.matches.singleOrNull()
-        when {
-            resolution.needsClarification() -> {
-                incomplete = null
-                return clarify(strings.getString(R.string.safety_one_person))
-            }
-            resolution.needsUserSelection() -> {
-                clarifyingCommand = command
-                return clarify(strings.getString(R.string.voice_multiple_contacts))
-            }
-            resolution.needsTeach() || match == null || match.exactName.isBlank() ->
-                return fail(strings.getString(R.string.voice_contact_missing), Recovery.ADD_CONTACT)
-        }
-        val request = Request(command, match.id, match.exactName)
-        incomplete = null
-        pending = request
-        state = State.CONFIRMING
-        askConfirmation(request)
-    }
-
-    private fun clarify(question: String) {
+    private fun clarify(text: String) {
         if (++clarifications > MAX_CLARIFICATIONS) return fail(strings.getString(R.string.msg_unknown_command))
         state = State.CLARIFYING
+        prompt(text)
+    }
+
+    private fun answering() = (state == State.CONFIRMING || state == State.CLARIFYING) && current(step)
+
+    fun repeatPrompt() {
+        if (!answering()) return
+        endSpeech()
         prompt(question)
     }
 
-    private fun askConfirmation(request: Request) {
-        val question = when (request.command.action) {
-            CommandType.OPEN_CHAT -> R.string.safety_chat
-            CommandType.FIND -> R.string.safety_find
-            CommandType.CALL, CommandType.VOICE_CALL -> R.string.safety_voice
-            CommandType.VIDEO_CALL -> R.string.safety_video
-            else -> return cancel()
-        }
-        val text = strings.getString(question, request.name)
-        prompt(if (retries == 0) text else strings.getString(R.string.str_confirmation_retry) + " " + text)
+    fun chooseAction(action: CommandType) {
+        if (!answering() || action !in options.actions) return
+        endSpeech()
+        reviseAction(action)
     }
 
-    fun repeatPrompt() {
-        val request = pending ?: return
-        if (state != State.CONFIRMING || !current(step)) return
+    fun changeRecipient() {
+        if (!answering()) return
         endSpeech()
-        askConfirmation(request)
+        conversation = Conversation(action = conversation.action)
+        clarifications = 0
+        advance()
+    }
+
+    fun selectContact(contactId: String) {
+        if (state != State.CLARIFYING || !current(step) || options.people.none { it.id == contactId }) return
+        val directory = commandParser.snapshot()
+        if (directory !== questionDirectory) return fail(strings.getString(R.string.nav_changed))
+        val selection = if (conversation.candidates.isEmpty()) {
+            val person = directory.singleOrNull { it.id == contactId } ?: return
+            conversation.copy(person = person)
+        } else conversation.select(contactId) ?: return
+        endSpeech()
+        conversation = selection
+        clarifications = 0
+        advance()
     }
 
     private fun prompt(text: String) {
         val token = ++step
         if (!phase(config.timeoutMs + 1_000L)) return
+        val currentDirectory = commandParser.snapshot()
+        if (questionDirectory != null && questionDirectory !== currentDirectory) return fail(strings.getString(R.string.nav_changed))
+        questionDirectory = currentDirectory
+        question = text
+        options = prompts.options(conversation, currentDirectory, token)
         turn.beginPrompt(state == State.CONFIRMING)
-        if (state == State.CONFIRMING) callback?.onConfirmation(text) else callback?.onIdentifyingContact(text)
+        callback?.onQuestion(text, state == State.CONFIRMING, options)
         if (!current(token)) return
         try {
             if (!synthesisProvider.isAvailable) return voiceFailed(strings.getString(SpeechFailure.PLAYBACK.message))
             synthesisProvider.synthesize(text, object : SpeechResultListener {
                 override fun onResult(result: String) {
-                    main.post { if (current(token)) playPrompt(result) else audio.discard(result) }
+                    fileDelivery.post { if (current(token)) playPrompt(result) else audio.discard(result) }
                 }
                 override fun onFailure(failure: SpeechFailure) {
                     main.post { if (current(token)) voiceFailed(strings.getString(failure.message)) }
@@ -370,56 +486,68 @@ class VoiceInteractionManager internal constructor(
 
     /** Keep the displayed request available to touch, never turn an audio error into permission to listen. */
     private fun voiceFailed(reason: String) {
-        if (state != State.CONFIRMING) return fail(reason)
+        if (state != State.CONFIRMING && state != State.CLARIFYING) return fail(reason)
         endSpeech()
         turn.tapOnly()
         if (phase(config.confirmationTimeoutMs.toLong())) callback?.onTapRequired(reason)
     }
 
-    private fun handleAnswer(raw: String) {
-        when (ConfirmationParser.parse(raw)) {
-            ConfirmationParser.Answer.CONFIRMED -> approve(spoken = true)
-            ConfirmationParser.Answer.CANCELLED -> cancel()
-            ConfirmationParser.Answer.AMBIGUOUS -> {
-                if ("saaras" == speechRecognizer.providerName) {
-                    return voiceFailed(strings.getString(SpeechFailure.UNCERTAIN.message))
-                }
-                if (++retries > config.maxConfirmationRetries) return fail(strings.getString(R.string.voice_no_response))
-                pending?.let(::askConfirmation)
-            }
-        }
-    }
-
     fun confirm() = approve(spoken = false)
 
     private fun approve(spoken: Boolean) {
-        val request = pending ?: return
-        if (state != State.CONFIRMING || !current(step) || !turn.allowApproval(spoken)) return
+        if (!spoken && replyPending?.get() == true) return
+        val request = conversation
+        if (state != State.CONFIRMING || !current(step)) return
+        if (!turn.consumeApproval(spoken, config.confirmationTimeoutMs.toLong())) {
+            if (spoken) voiceFailed(strings.getString(SpeechFailure.NO_SPEECH.message))
+            return
+        }
         endSpeech()
         state = State.VERIFYING
-        lookup(request.command) { resolution -> launchVerified(request, resolution) }
+        val query = request.query
+        if (query == null) launchVerified(request)
+        else lookup(query) { resolution ->
+            if (resolution.matches != request.candidates) fail(strings.getString(R.string.nav_changed))
+            else launchVerified(request)
+        }
     }
 
-    private fun launchVerified(request: Request, resolution: ResolutionResult) {
-        val contact = resolution.matches.singleOrNull()
-        if (resolution.needsClarification() || resolution.needsTeach() || resolution.needsUserSelection() ||
-            contact == null || contact.id != request.id || contact.exactName != request.name) {
-            return fail(strings.getString(R.string.nav_changed))
-        }
+    private fun launchVerified(request: Conversation) {
+        val contact = request.person ?: return cancel()
+        val directory = commandParser.snapshot()
+        if (directory !== questionDirectory || directory.singleOrNull { it.id == contact.id } != contact ||
+            request.question != Conversation.Question.CONFIRM) return fail(strings.getString(R.string.nav_changed))
         if (!current(step)) return
         state = State.NAVIGATING
         val token = step
         callback?.onPerformingAction()
-        if (!current(token) || !phase(config.whatsAppTimeoutMs + 1_000L)) return
-        cancelNavigation = navigation.navigate(request.command.action, request.name) { result ->
-            main.post {
-                if (!current(token)) return@post
-                cancelNavigation = null
-                val message = strings.getString(result.message)
-                reset()
-                if (result.success) callback?.onSuccess(message) else callback?.onFailure(message)
-            }
+        if (!current(token)) return
+        // Dispatch must still be inside the answer deadline. Only the read-only observation
+        // period may use the navigation budget after the intent has been dispatched.
+        val confirmed = ConfirmedNavigation(request.action, contact) {
+            step == token && state == State.NAVIGATING && conversation === request && turn.isLive() &&
+                session == backend?.state?.value && PermissionManager.hasRecordAudio(context) &&
+                directory === commandParser.snapshot() &&
+                (contact.whatsAppNumber == null || directory.count { it.whatsAppNumber == contact.whatsAppNumber } == 1)
         }
+        if (!confirmed.valid()) return fail(strings.getString(R.string.nav_changed))
+        val handle = try {
+            navigation.navigate(confirmed) { result ->
+                main.post {
+                    if (!current(token)) return@post
+                    cancelNavigation = null
+                    val message = strings.getString(result.message)
+                    reset()
+                    if (result.success) callback?.onSuccess(message) else callback?.onFailure(message)
+                }
+            }
+        } catch (_: RuntimeException) {
+            if (current(token)) fail(strings.getString(R.string.nav_unavailable))
+            return
+        }
+        if (!current(token)) return handle.run()
+        cancelNavigation = handle
+        phase(config.whatsAppTimeoutMs + 1_000L)
     }
 
     fun stop() = cancel()
@@ -428,19 +556,6 @@ class VoiceInteractionManager internal constructor(
         if (state == State.IDLE) return
         reset()
         callback?.onCancelled()
-    }
-
-    fun selectContact(contactId: String) {
-        if (state != State.CLARIFYING) return
-        val command = clarifyingCommand ?: return
-        val snapshot = commandParser.snapshot()
-        val contact = snapshot.find { it.id == contactId }
-            ?: return fail(strings.getString(R.string.voice_contact_missing), Recovery.ADD_CONTACT)
-        val request = Request(command, contact.id, contact.exactName)
-        incomplete = null
-        pending = request
-        state = State.CONFIRMING
-        askConfirmation(request)
     }
 
     fun cancelSelection() = cancel()
@@ -459,26 +574,38 @@ class VoiceInteractionManager internal constructor(
     private fun endSpeech() {
         // Invalidate queued recognition, synthesis and playback replies before stopping providers.
         step++
-        main.removeCallbacks(timeout)
-        speechRecognizer.stop()
-        synthesisProvider.stop()
-        audio.stop()
+        replyPending = null
+        main.removeCallbacksAndMessages(null)
+        cleanup { speechRecognizer.stop() }
+        cleanup { synthesisProvider.stop() }
+        cleanup { audio.stop() }
+    }
+
+    private inline fun cleanup(stop: () -> Unit) {
+        try {
+            stop()
+        } catch (_: RuntimeException) {
+            // A dead provider cannot prevent release of the other independent resources.
+        }
     }
 
     private fun reset() {
         state = State.IDLE
+        session = null
         turn.cancel()
         scan?.cancel()
         scan = null
-        incomplete = null
-        pending = null
-        clarifyingCommand = null
+        conversation = Conversation()
+        question = ""
+        options = PromptOptions()
+        questionDirectory = null
         retries = 0
         clarifications = 0
         endSpeech()
-        audio.release()
-        cancelNavigation?.run()
+        cleanup { audio.release() }
+        cleanup { cancelNavigation?.run() }
         cancelNavigation = null
+        owner.release(this)
     }
 
     private companion object {

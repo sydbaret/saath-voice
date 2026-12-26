@@ -28,6 +28,7 @@ public class AudioPlaybackManager {
     private final Context app;
     private MediaPlayer player;
     private AudioFocusRequest focus;
+    private boolean started;
     private PlaybackState currentState = PlaybackState.IDLE;
     private PlaybackStateListener listener;
     private File audio;
@@ -69,6 +70,10 @@ public class AudioPlaybackManager {
             next.setDataSource(audio.getAbsolutePath());
             next.setOnCompletionListener(mp -> {
                 if (player != mp) return;
+                if (!started || muted()) {
+                    fail("Audio playback unavailable");
+                    return;
+                }
                 cleanup();
                 setState(PlaybackState.COMPLETED);
                 if (listener != null) listener.onPlaybackCompleted();
@@ -78,18 +83,21 @@ public class AudioPlaybackManager {
                 return true;
             });
             next.setOnPreparedListener(mp -> {
-                if (player != mp) return;
+                if (player != mp || focus != null) return;
                 try {
                     focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                             .setAudioAttributes(attributes)
                             .setOnAudioFocusChangeListener(change -> {
                                 if (player == mp && change < 0) fail("Audio playback interrupted");
                             }).build();
-                    if (audioManager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                        mp.start();
-                    } else {
+                    int grant = audioManager.requestAudioFocus(focus);
+                    if (player != mp) return;
+                    if (grant != AudioManager.AUDIOFOCUS_REQUEST_GRANTED || muted()) {
                         fail("Audio focus denied");
+                        return;
                     }
+                    mp.start();
+                    started = player == mp;
                 } catch (RuntimeException error) {
                     fail("Audio playback unavailable");
                 }
@@ -110,6 +118,16 @@ public class AudioPlaybackManager {
     public void release() {
         cleanup();
         setState(PlaybackState.IDLE);
+        listener = null;
+    }
+
+    private boolean muted() {
+        try {
+            return audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
+                || audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0;
+        } catch (RuntimeException disconnected) {
+            return true;
+        }
     }
 
     private void cleanup() {
@@ -117,6 +135,7 @@ public class AudioPlaybackManager {
         AudioFocusRequest oldFocus = focus;
         File previous = audio;
         player = null;
+        started = false;
         focus = null;
         audio = null;
         try {

@@ -1,7 +1,7 @@
 package `in`.saath.voice.ui
 
 import android.Manifest
-import android.app.KeyguardManager
+import `in`.saath.voice.domain.interaction.canInteract
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -9,6 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -39,6 +42,7 @@ import `in`.saath.voice.R
 import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.language.Language
 import `in`.saath.voice.domain.interaction.Recovery
+import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.permission.PermissionManager
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -48,8 +52,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val model: HomeViewModel by viewModel()
+    private var pendingResult: Boolean? = null
+    private var resumed = false
+    private var interrupted = false
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        model.permissionResult(it, getSystemService(KeyguardManager::class.java).isDeviceLocked)
+        // Runtime permission results can arrive before the activity is resumed.
+        if (resumed) model.permissionResult(it, !canInteract()) else pendingResult = it
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,17 +66,24 @@ class MainActivity : AppCompatActivity() {
             val state by model.state.collectAsStateWithLifecycle()
             HomeScreen(state = state, event = ::handle)
         }
-        if (savedInstanceState != null) intent.removeExtra(EXTRA_START_VOICE)
+        if (savedInstanceState != null || !canInteract()) intent.removeExtra(EXTRA_START_VOICE)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // A warm shortcut can pause and immediately resume this same activity.
+        if (interrupted || !canInteract() || model.state.value.voice?.finished == false) intent.removeExtra(EXTRA_START_VOICE)
         setIntent(intent)
     }
 
     override fun onPostResume() {
         super.onPostResume()
-        val locked = getSystemService(KeyguardManager::class.java).isDeviceLocked
+        resumed = true
+        interrupted = false
+        val locked = !canInteract()
+        pendingResult?.let { model.permissionResult(it, locked) }
+        pendingResult = null
+        model.returned()
         if (consumeVoiceShortcut(intent, locked)) handle(HomeEvent.Speak)
     }
 
@@ -77,12 +92,22 @@ class MainActivity : AppCompatActivity() {
         model.refreshLanguage()
     }
 
+    override fun onPause() {
+        resumed = false
+        interrupted = model.state.value.voice?.finished == false
+        if (interrupted) model.foregroundLost()
+        super.onPause()
+    }
+
     override fun onStop() {
-        if (!isChangingConfigurations) model.foregroundLost()
+        pendingResult = null
+        interrupted = false
+        model.foregroundLost()
         super.onStop()
     }
 
     private fun handle(event: HomeEvent) {
+        if (event != HomeEvent.Stop && (!resumed || !canInteract())) return model.dismiss()
         when (event) {
             HomeEvent.Language -> startActivity(Intent(this, LanguageSelectActivity::class.java))
             HomeEvent.Settings -> startActivity(Intent(this, SettingsActivity::class.java))
@@ -90,16 +115,11 @@ class MainActivity : AppCompatActivity() {
             HomeEvent.Find -> startActivity(Intent(this, ContactListActivity::class.java))
             HomeEvent.Speak -> if (PermissionManager.hasRecordAudio(this)) model.start(true)
                 else if (model.requestPermission()) microphone.launch(Manifest.permission.RECORD_AUDIO)
-            HomeEvent.Confirm -> model.confirm()
-            HomeEvent.Repeat -> model.repeatPrompt()
+            is HomeEvent.Answer -> model.answer(event.revision, event.reply)
             is HomeEvent.Retry -> {
+                if (model.state.value.voice?.finished != true) return
                 model.dismiss()
                 handle(HomeEvent.Speak)
-            }
-            is HomeEvent.Correct -> {
-                model.selectContact(event.contactId)
-                model.dismiss()
-                handle(HomeEvent.Find)
             }
             is HomeEvent.Create -> {
                 model.dismiss()
@@ -120,18 +140,16 @@ internal fun consumeVoiceShortcut(intent: Intent, locked: Boolean): Boolean {
     return requested && !locked
 }
 
-private sealed interface HomeEvent {
+internal sealed interface HomeEvent {
     data object Language : HomeEvent
     data object Settings : HomeEvent
     data object Add : HomeEvent
     data object Find : HomeEvent
     data object Speak : HomeEvent
-    data object Confirm : HomeEvent
+    data class Answer(val revision: Long, val reply: Reply) : HomeEvent
     data object Stop : HomeEvent
     data object Permissions : HomeEvent
-    data object Repeat : HomeEvent
     data object Retry : HomeEvent
-    data class Correct(val contactId: String) : HomeEvent
     data object Create : HomeEvent
 }
 
@@ -202,7 +220,12 @@ private fun HomeScreen(modifier: Modifier = Modifier, state: HomeState, event: (
             }
         }
     }
-    state.voice?.let { panel -> VoiceInteractionPanel(panel = panel, event = event) }
+    state.voice?.let { panel ->
+        // A revised question starts at the top, even if the old list was scrolled down.
+        key((panel as? VoicePanel.Question)?.options?.revision) {
+            VoiceInteractionPanel(panel = panel, event = event)
+        }
+    }
 }
 
 @Composable
@@ -246,7 +269,7 @@ private fun Microphone(modifier: Modifier = Modifier, onSpeak: () -> Unit) {
 }
 
 @Composable
-private fun VoiceInteractionPanel(modifier: Modifier = Modifier, panel: VoicePanel, event: (HomeEvent) -> Unit) {
+internal fun VoiceInteractionPanel(modifier: Modifier = Modifier, panel: VoicePanel, event: (HomeEvent) -> Unit) {
     val done = panel.finished
     val message = when (panel) {
         VoicePanel.Loading -> stringResource(R.string.ui_loading)
@@ -261,21 +284,21 @@ private fun VoiceInteractionPanel(modifier: Modifier = Modifier, panel: VoicePan
         is VoicePanel.Success -> panel.result
         is VoicePanel.Error -> panel.reason
     }
-    val cue = when (panel) {
-        is VoicePanel.Confirm -> panel.cue
-        is VoicePanel.Clarify -> panel.cue
-        else -> null
+    val question = panel as? VoicePanel.Question
+    val cue = question?.cue
+    fun answer(reply: Reply) {
+        if (question != null) event(HomeEvent.Answer(question.options.revision, reply))
     }
     AlertDialog(
         modifier = modifier, onDismissRequest = { event(HomeEvent.Stop) },
         title = { Text(stringResource(R.string.voice_panel_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (!done && panel !is VoicePanel.Confirm) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (!done && question == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleLarge)
                 val status = when {
-                    panel is VoicePanel.Confirm && panel.tapReason != null -> panel.tapReason
+                    question?.tapReason != null -> question.tapReason
                     cue == VoicePanel.Cue.LISTENING -> stringResource(R.string.voice_state_listening)
                     cue == VoicePanel.Cue.TRANSCRIBING -> stringResource(R.string.transcribing)
                     done -> stringResource(R.string.voice_ended)
@@ -283,28 +306,48 @@ private fun VoiceInteractionPanel(modifier: Modifier = Modifier, panel: VoicePan
                 }
                 if (status != null) Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-                if (panel is VoicePanel.Confirm) {
-                    OutlinedButton(onClick = { event(HomeEvent.Repeat) }) { Text(stringResource(R.string.repeat_question)) }
-                }
-                if (panel is VoicePanel.Clarify) {
-                    OutlinedButton(onClick = { event(HomeEvent.Correct("")) }) { Text(stringResource(R.string.btn_find_contact)) }
-                }
-                if (panel is VoicePanel.Error || panel is VoicePanel.Unavailable) {
-                    val recovery = (panel as? VoicePanel.Error)?.recovery ?: Recovery.CHOOSE_CONTACT
-                    if (recovery != Recovery.RETRY) {
-                        val add = recovery == Recovery.ADD_CONTACT
-                        if (add) {
-                            OutlinedButton(onClick = { event(HomeEvent.Create) }) {
-                                Text(stringResource(R.string.btn_add_person))
+                if (question != null) {
+                    val options = question.options
+                    options.number?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+                    if (panel is VoicePanel.Confirm) Text(stringResource(R.string.revise_request))
+                    options.actions.forEach { type ->
+                        val label = when (type) {
+                            CommandType.VOICE_CALL -> R.string.choose_voice
+                            CommandType.VIDEO_CALL -> R.string.choose_video
+                            CommandType.OPEN_CHAT -> R.string.choose_chat
+                            CommandType.FIND -> R.string.choose_find
+                            else -> return@forEach
+                        }
+                        OutlinedButton(onClick = { answer(Reply.Choose(type)) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(label))
+                        }
+                    }
+                    if (options.people.isNotEmpty()) {
+                        LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                            itemsIndexed(options.people) { index, person ->
+                                OutlinedButton(onClick = { answer(Reply.Select(person.id)) }, modifier = Modifier.fillMaxWidth()) {
+                                    val detail = person.number?.let { "\n$it" }.orEmpty()
+                                    Text("${index + 1}. ${person.label}$detail")
+                                }
                             }
                         }
+                    }
+                    OutlinedButton(onClick = { answer(Reply.ChangePerson) }) {
+                        Text(stringResource(R.string.change_person))
+                    }
+                    OutlinedButton(onClick = { answer(Reply.Repeat) }) { Text(stringResource(R.string.repeat_question)) }
+                }
+                if (panel is VoicePanel.Error && panel.recovery == Recovery.ADD_CONTACT) {
+                    OutlinedButton(onClick = { event(HomeEvent.Create) }) {
+                        Text(stringResource(R.string.btn_add_person))
                     }
                 }
             }
         },
         confirmButton = {
             when (panel) {
-                is VoicePanel.Confirm -> Button(onClick = { event(HomeEvent.Confirm) }) { Text(stringResource(R.string.open_whatsapp)) }
+                is VoicePanel.Confirm -> Button(enabled = cue != VoicePanel.Cue.TRANSCRIBING,
+                    onClick = { answer(Reply.Confirm) }) { Text(stringResource(R.string.open_whatsapp)) }
                 is VoicePanel.Error, VoicePanel.Unavailable -> Button(onClick = { event(HomeEvent.Retry) }) {
                     Text(stringResource(R.string.ui_retry))
                 }

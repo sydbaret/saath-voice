@@ -33,7 +33,7 @@
     <string name="ui_close">बंद करें</string>
     <string name="ui_loading">तैयार हो रहे हैं…</string>
     <string name="ui_retry">फिर कोशिश करें</string>
-    <string name="contact_storage_notice">ये संपर्क इसी फ़ोन पर रहते हैं। Saath हटाने या उसका डेटा मिटाने पर ये संपर्क मिट जाएँगे। Android बैकअप या नए फ़ोन पर ट्रांसफ़र में ये शामिल नहीं हैं।</string>
+    <string name="contact_storage_notice">ये संपर्क इसी फ़ोन पर रहते हैं। Saath हटाने या उसका डेटा मिटाने पर ये संपर्क मिट जाएँगे। Android बैकअप या नए फ़ोन पर ट्रांसफ़र में ये शामिल नहीं हैं। जुड़ी हुई चैट खोलने की पुष्टि पर WhatsApp को नंबर मिलता है। बोले गए सवाल में नाम और आखिरी चार अंक हो सकते हैं।</string>
     <string name="contact_changed">सहेजा हुआ संपर्क बदल गया है। फिर से बदलने के लिए उसे दोबारा लोड करें। आपके अधूरे बदलाव हट जाएँगे।</string>
     <string name="unreadable_import">कुछ पुराने रिकॉर्ड पढ़े नहीं जा सके। मूल डेटा इसी फ़ोन पर रखकर आप संपर्कों में उसकी जाँच कर सकते हैं।</string>
     <string name="recover_import">मूल डेटा रखकर आगे बढ़ें</string>

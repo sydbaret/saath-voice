@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.domain.ContactRepository
+import `in`.saath.voice.domain.command.CommandType
+import `in`.saath.voice.domain.interaction.PromptOptions
 import `in`.saath.voice.domain.interaction.VoiceInteractionManager
 import `in`.saath.voice.domain.interaction.Recovery
 import kotlinx.coroutines.flow.catch
@@ -12,6 +14,8 @@ import `in`.saath.voice.language.Language
 import `in`.saath.voice.language.LanguageManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -33,14 +37,34 @@ internal sealed interface VoicePanel {
     data object PermissionDenied : VoicePanel
     data object Unavailable : VoicePanel
     data class Understanding(val transcript: String) : VoicePanel
-    data class Clarify(val prompt: String, val cue: Cue = Cue.PROMPT) : VoicePanel
-    data class Confirm(val prompt: String, val cue: Cue = Cue.PROMPT, val tapReason: String? = null) : VoicePanel
+    sealed interface Question : VoicePanel {
+        val prompt: String
+        val cue: Cue
+        val tapReason: String?
+        val options: PromptOptions
+    }
+    data class Clarify(
+        override val prompt: String, override val cue: Cue = Cue.PROMPT,
+        override val tapReason: String? = null, override val options: PromptOptions = PromptOptions()
+    ) : Question
+    data class Confirm(
+        override val prompt: String, override val cue: Cue = Cue.PROMPT,
+        override val tapReason: String? = null, override val options: PromptOptions = PromptOptions()
+    ) : Question
     enum class Cue { PROMPT, LISTENING, TRANSCRIBING }
     data class Success(val result: String) : VoicePanel
     data class Error(val reason: String, val recovery: Recovery = Recovery.RETRY) : VoicePanel
 
     val finished: Boolean
         get() = this is Success || this is Error || this == PermissionDenied || this == Unavailable
+}
+
+internal sealed interface Reply {
+    data object Confirm : Reply
+    data object Repeat : Reply
+    data object ChangePerson : Reply
+    data class Choose(val type: CommandType) : Reply
+    data class Select(val id: String) : Reply
 }
 
 internal class HomeViewModel(
@@ -51,14 +75,24 @@ internal class HomeViewModel(
 ) : ViewModel(), VoiceInteractionManager.InteractionCallback {
     private val mutableState = MutableStateFlow(HomeState(languages.current, backend.state.value))
     val state = mutableState.asStateFlow()
-    private var waitingForPermission = false
+    private var permissionDeadline: Job? = null
     private var starting: Job? = null
     private var directory: Job? = null
 
     init {
         voice.setCallback(this)
         viewModelScope.launch {
-            backend.state.collect { backendState -> mutableState.update { it.copy(backend = backendState) } }
+            backend.state.collect { backendState ->
+                if (backendState != state.value.backend) {
+                    clearPermission()
+                    if (state.value.voice == VoicePanel.Loading) {
+                        starting?.cancel()
+                        voice.cancel()
+                        show(VoicePanel.Unavailable)
+                    } else voice.providerChanged()
+                    mutableState.update { it.copy(backend = backendState) }
+                }
+            }
         }
     }
 
@@ -73,19 +107,28 @@ internal class HomeViewModel(
     // This gate deliberately stays out of SavedStateHandle. A result redelivered after process
     // death must never open the microphone without a fresh user request.
     fun requestPermission(): Boolean {
-        if (waitingForPermission || state.value.voice?.finished == false) return false
-        waitingForPermission = true
+        if (permissionDeadline != null || state.value.voice?.finished == false) return false
+        permissionDeadline = viewModelScope.launch {
+            delay(30_000)
+            permissionDeadline = null
+            show(VoicePanel.PermissionDenied)
+        }
         return true
     }
 
+    fun clearPermission() {
+        permissionDeadline?.cancel()
+        permissionDeadline = null
+    }
+
     fun permissionResult(granted: Boolean, locked: Boolean) {
-        if (!waitingForPermission) return
-        waitingForPermission = false
+        if (permissionDeadline == null) return
+        clearPermission()
         if (!locked) start(granted)
     }
 
     fun start(granted: Boolean) {
-        if (state.value.voice?.finished == false) return
+        if (permissionDeadline != null || state.value.voice?.finished == false) return
         if (!granted) {
             show(VoicePanel.PermissionDenied)
             return
@@ -94,8 +137,8 @@ internal class HomeViewModel(
         starting = viewModelScope.launch {
             try {
                 // Wait for the first persisted snapshot, including any legacy data migration.
-                contacts.contacts.first()
-                voice.start()
+                val loaded = withTimeoutOrNull(10_000) { contacts.contacts.first() }
+                if (loaded == null) show(VoicePanel.Unavailable) else voice.start()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -106,6 +149,19 @@ internal class HomeViewModel(
 
     fun confirm() {
         if (state.value.voice is VoicePanel.Confirm) voice.confirm()
+    }
+
+    // Ignore touch events queued by a question that has already been replaced.
+    fun answer(revision: Long, action: Reply) {
+        val panel = state.value.voice as? VoicePanel.Question ?: return
+        if (panel.options.revision != revision) return
+        when (action) {
+            Reply.Confirm -> confirm()
+            Reply.Repeat -> repeatPrompt()
+            Reply.ChangePerson -> voice.changeRecipient()
+            is Reply.Choose -> voice.chooseAction(action.type)
+            is Reply.Select -> selectContact(action.id)
+        }
     }
 
     fun selectContact(contactId: String) {
@@ -119,17 +175,18 @@ internal class HomeViewModel(
     }
 
     fun repeatPrompt() {
-        if (state.value.voice is VoicePanel.Confirm) voice.repeatPrompt()
+        if (state.value.voice is VoicePanel.Question) voice.repeatPrompt()
     }
 
     fun dismiss() {
-        waitingForPermission = false
+        clearPermission()
         starting?.cancel()
         voice.cancel()
         show(null)
     }
 
     fun foregroundLost() {
+        clearPermission()
         when (state.value.voice) {
             VoicePanel.Loading, VoicePanel.Listening, VoicePanel.Transcribing,
             is VoicePanel.Understanding, is VoicePanel.Clarify, is VoicePanel.Confirm -> dismiss()
@@ -138,7 +195,15 @@ internal class HomeViewModel(
         }
     }
 
+    fun returned() {
+        if (state.value.voice == VoicePanel.Acting) dismiss()
+    }
+
     private fun show(panel: VoicePanel?) = mutableState.update { it.copy(voice = panel) }
+
+    override fun onQuestion(text: String, confirming: Boolean, options: PromptOptions) {
+        show(if (confirming) VoicePanel.Confirm(text, options = options) else VoicePanel.Clarify(text, options = options))
+    }
 
     override fun onListening() = show(VoicePanel.Listening)
     override fun onUnderstanding(raw: String) = show(VoicePanel.Understanding(raw))
@@ -156,8 +221,11 @@ internal class HomeViewModel(
     }
 
     override fun onTapRequired(reason: String) {
-        val panel = state.value.voice as? VoicePanel.Confirm ?: return
-        show(panel.copy(cue = VoicePanel.Cue.PROMPT, tapReason = reason))
+        when (val panel = state.value.voice) {
+            is VoicePanel.Confirm -> show(panel.copy(cue = VoicePanel.Cue.PROMPT, tapReason = reason))
+            is VoicePanel.Clarify -> show(panel.copy(cue = VoicePanel.Cue.PROMPT, tapReason = reason))
+            else -> Unit
+        }
     }
 
     override fun onRecovery(reason: String, recovery: Recovery) = when (recovery) {

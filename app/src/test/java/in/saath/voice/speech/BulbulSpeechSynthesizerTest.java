@@ -35,7 +35,7 @@ public class BulbulSpeechSynthesizerTest {
     }
     @Test
     public void synthesize_callsBulbulService() throws Exception {
-        byte[] audio = AudioFixturesKt.silentWav(800, 16000);
+        byte[] audio = AudioFixturesKt.promptWav();
         when(mockBulbulService.synthesize("hello")).thenReturn(audio);
         synthesizer.synthesize("hello", listener);
         ArgumentCaptor<String> path = ArgumentCaptor.forClass(String.class);
@@ -50,6 +50,13 @@ public class BulbulSpeechSynthesizerTest {
         } finally {
             SpeechAudio.discard(prompt);
         }
+    }
+    @Test
+    public void silentPcmIsNotASpokenPrompt() {
+        when(mockBulbulService.synthesize("hello")).thenReturn(AudioFixturesKt.silentWav(800, 16000));
+        synthesizer.synthesize("hello", listener);
+        verify(listener, timeout(5000)).onFailure(SpeechFailure.INVALID_RESPONSE);
+        verifyNoMoreInteractions(listener);
     }
     @Test
     public void synthesize_onErrorWhenEmpty() throws Exception {

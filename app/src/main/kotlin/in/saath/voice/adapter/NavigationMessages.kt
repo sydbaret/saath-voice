@@ -7,6 +7,8 @@ import `in`.saath.voice.domain.interaction.NavigationResult
 @get:StringRes
 internal val NavigationResult.message: Int
     get() = when (this) {
+        NavigationResult.LINK_SENT -> R.string.link_sent
+        NavigationResult.NUMBER_VISIBLE -> R.string.number_visible
         NavigationResult.CHAT_OPENED -> R.string.nav_opened
         NavigationResult.CALL_REQUESTED -> R.string.nav_call_requested
         NavigationResult.SERVICE_DISABLED -> R.string.nav_disabled

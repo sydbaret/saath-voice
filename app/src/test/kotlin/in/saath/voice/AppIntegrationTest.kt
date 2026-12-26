@@ -13,6 +13,7 @@ import `in`.saath.voice.speech.SpeechResultListener
 import `in`.saath.voice.speech.SpeechSynthesisProvider
 import `in`.saath.voice.ui.HomeViewModel
 import `in`.saath.voice.ui.VoicePanel
+import `in`.saath.voice.ui.Reply
 import org.mockito.ArgumentCaptor
 import org.mockito.Mockito.*
 import org.robolectric.Shadows.shadowOf
@@ -74,8 +75,8 @@ class AppIntegrationTest {
         val repository = graph.get<ContactRepository>()
         val speech = mock(SpeechRecognizer::class.java)
         val actions = mutableListOf<Pair<CommandType, String>>()
-        val navigate = ContactNavigation { type, name, done ->
-            actions += type to name
+        val navigate = ContactNavigation { request, done ->
+            actions += request.action to request.contact.exactName
             done(NavigationResult.HANDOFF)
             Runnable {}
         }
@@ -108,6 +109,60 @@ class AppIntegrationTest {
             main.idle()
             assertEquals(listOf(CommandType.FIND to contact.exactName), actions)
             assertTrue(home.state.value.voice is VoicePanel.Success)
+        } finally {
+            manager.release()
+            graph.get<ContactDatabase>().close()
+        }
+    }
+
+    @Test fun touchCorrectionsAreBoundToTheDisplayedQuestionEvenWhenSpeechFails() = runTest {
+        val app = ApplicationProvider.getApplicationContext<SaathApplication>()
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val graph = GlobalContext.get()
+        val repository = graph.get<ContactRepository>()
+        val speech = mock(SpeechRecognizer::class.java)
+        val actions = mutableListOf<Pair<CommandType, String>>()
+        val navigate = ContactNavigation { request, done ->
+            actions += request.action to request.contact.exactName
+            done(NavigationResult.HANDOFF)
+            Runnable {}
+        }
+        val manager = VoiceInteractionManager(app, speech, graph.get(), navigate,
+            mock(SpeechSynthesisProvider::class.java), graph.get(), mock(AudioPlaybackManager::class.java))
+        val home = HomeViewModel(graph.get(), repository, graph.get<BackendConnectionManager>(), manager)
+        val main = shadowOf(Looper.getMainLooper())
+        fun question() = home.state.value.voice as VoicePanel.Question
+        fun answer(reply: Reply) = home.answer(question().options.revision, reply)
+        try {
+            val one = Contact("First", relationships = "friend")
+            val two = Contact("Other", relationships = "friend")
+            repository.save(one)
+            repository.save(two)
+            home.start(true)
+            main.idle()
+            val command = ArgumentCaptor.forClass(SpeechResultListener::class.java)
+            verify(speech).startListening(command.capture())
+            command.value.onResult("call friend")
+            main.idle()
+            assertNotNull(question().tapReason)
+            assertEquals(listOf(one.id, two.id), question().options.people.map { it.id })
+            answer(Reply.Select(one.id))
+            assertEquals(listOf(CommandType.VOICE_CALL, CommandType.VIDEO_CALL), question().options.actions)
+            answer(Reply.Choose(CommandType.VIDEO_CALL))
+            val first = question().options.revision
+            answer(Reply.ChangePerson)
+            answer(Reply.Select(two.id))
+            val second = question().options.revision
+            answer(Reply.Choose(CommandType.VOICE_CALL))
+            answer(Reply.Repeat)
+            home.answer(first, Reply.Confirm)
+            home.answer(second, Reply.Confirm)
+            assertTrue(actions.isEmpty())
+            assertTrue(question().prompt.contains(two.exactName))
+            answer(Reply.Confirm)
+            main.idle()
+            assertEquals(listOf(CommandType.VOICE_CALL to two.exactName), actions)
+            verify(speech).startListening(any())
         } finally {
             manager.release()
             graph.get<ContactDatabase>().close()

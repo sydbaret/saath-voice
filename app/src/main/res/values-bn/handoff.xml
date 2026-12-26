@@ -1,0 +1,11 @@
+<resources>
+    <string name="link_chat">WhatsApp-এ %1$s-এর চ্যাট খুলব? এগোনোর আগে তাঁর তথ্য মিলিয়ে নিন।</string>
+    <string name="link_find">%1$s-কে খুঁজতে WhatsApp-এ তাঁর নম্বর খুলব? চ্যাট নিজে যাচাই করুন।</string>
+    <string name="link_voice">ভয়েস কলের জন্য WhatsApp-এ %1$s-এর চ্যাট খুলব? তথ্য মিলিয়ে নিজে কল শুরু করুন।</string>
+    <string name="link_video">ভিডিও কলের জন্য WhatsApp-এ %1$s-এর চ্যাট খুলব? তথ্য মিলিয়ে নিজে কল শুরু করুন।</string>
+    <string name="link_sent">WhatsApp-কে চ্যাট খুলতে বলেছি। এগোনোর আগে নম্বর ও অ্যাকাউন্ট মিলিয়ে নিন। কল করা হয়নি।</string>
+    <string name="number_visible">চ্যাটে সেই নম্বরটি দেখা গেছে। এগোনোর আগে পরিচয় মিলিয়ে নিন। কল করা হয়নি।</string>
+    <string name="guide_voice">ভয়েস কলের আগে পরিচয় ও নম্বর মিলিয়ে নিন।</string>
+    <string name="guide_video">ভিডিও কলের আগে পরিচয় ও নম্বর মিলিয়ে নিন।</string>
+    <string name="guide_chat">এগোনোর আগে পরিচয় ও নম্বর মিলিয়ে নিন।</string>
+</resources>

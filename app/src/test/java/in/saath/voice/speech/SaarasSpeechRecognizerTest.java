@@ -68,7 +68,7 @@ public class SaarasSpeechRecognizerTest {
         recognizer.startListening(listener);
         ArgumentCaptor<AudioRecorder.Callback> callback = ArgumentCaptor.forClass(AudioRecorder.Callback.class);
         verify(mockAudioRecorder, atLeastOnce()).setCallback(callback.capture());
-        when(mockBackendClient.speechToTextMultipart(eq(wav), anyString(), anyString(), anyString())).thenReturn(response);
+        when(mockBackendClient.speechToTextMultipart(eq(wav), anyString(), anyString(), anyString(), any())).thenReturn(response);
         callback.getValue().onReadyForSpeech();
         callback.getValue().onSpeechStarted();
         callback.getValue().onRecordingComplete(wav);
@@ -164,7 +164,7 @@ public class SaarasSpeechRecognizerTest {
         recognizer.startListening(listener);
         ArgumentCaptor<AudioRecorder.Callback> callback = ArgumentCaptor.forClass(AudioRecorder.Callback.class);
         verify(mockAudioRecorder).setCallback(callback.capture());
-        when(mockBackendClient.speechToTextMultipart(wav, "bn-IN", "saaras:v4", "transcribe"))
+        when(mockBackendClient.speechToTextMultipart(eq(wav), eq("bn-IN"), eq("saaras:v4"), eq("transcribe"), any()))
             .thenReturn(CompletableFuture.completedFuture("{\"transcript\": \"খুলে দাও\"}"));
         callback.getValue().onRecordingComplete(wav);
         shadowOf(Looper.getMainLooper()).idle();
@@ -176,7 +176,7 @@ public class SaarasSpeechRecognizerTest {
     public void cancellationStopsUploadDeletesClipAndSuppressesLateCallbacks() throws Exception {
         File wav = AudioFixturesKt.inputClip(app);
         CompletableFuture<String> request = new CompletableFuture<>();
-        when(mockBackendClient.speechToTextMultipart(eq(wav), anyString(), anyString(), anyString())).thenReturn(request);
+        when(mockBackendClient.speechToTextMultipart(eq(wav), anyString(), anyString(), anyString(), any())).thenReturn(request);
         SpeechResultListener listener = mock(SpeechResultListener.class);
         recognizer.startListening(listener);
         ArgumentCaptor<AudioRecorder.Callback> callback = ArgumentCaptor.forClass(AudioRecorder.Callback.class);
@@ -188,6 +188,34 @@ public class SaarasSpeechRecognizerTest {
         assertFalse(wav.exists());
         verify(listener).onTranscribing();
         verifyNoMoreInteractions(listener);
+    }
+
+    @Test
+    public void duplicateRecorderCompletionAndLateRecorderErrorCannotResubmitOrDeleteAnActiveUpload() {
+        File wav = AudioFixturesKt.inputClip(app);
+        File duplicate = AudioFixturesKt.inputClip(app);
+        CompletableFuture<String> request = new CompletableFuture<>();
+        when(mockBackendClient.speechToTextMultipart(eq(wav), anyString(), anyString(), anyString(), any()))
+                .thenReturn(request);
+        SpeechResultListener listener = mock(SpeechResultListener.class);
+        recognizer.startListening(listener);
+        ArgumentCaptor<AudioRecorder.Callback> callback = ArgumentCaptor.forClass(AudioRecorder.Callback.class);
+        verify(mockAudioRecorder).setCallback(callback.capture());
+        var capture = callback.getValue();
+        capture.onRecordingComplete(wav);
+        capture.onRecordingComplete(wav);
+        capture.onRecordingComplete(duplicate);
+        capture.onFailure(SpeechFailure.BUSY);
+        assertTrue(wav.exists());
+        assertFalse(duplicate.exists());
+        request.complete("{\"transcript\":\"yes\"}");
+        shadowOf(Looper.getMainLooper()).idle();
+        verify(mockBackendClient).speechToTextMultipart(eq(wav), anyString(), anyString(), anyString(), any());
+        verifyNoMoreInteractions(mockBackendClient);
+        verify(listener).onTranscribing();
+        verify(listener).onResult("yes");
+        verifyNoMoreInteractions(listener);
+        assertFalse(wav.exists());
     }
 
     @Test

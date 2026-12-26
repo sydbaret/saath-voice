@@ -33,7 +33,7 @@
     <string name="ui_close">Close</string>
     <string name="ui_loading">Getting ready…</string>
     <string name="ui_retry">Try again</string>
-    <string name="contact_storage_notice">These contacts stay on this device. Uninstalling Saath or clearing its data removes them. Android backup and device transfer exclude them.</string>
+    <string name="contact_storage_notice">These contacts stay on this device. Uninstalling Saath or clearing its data removes them. Android backup and device transfer exclude them. When you confirm a linked chat, WhatsApp receives the number. Spoken prompts can include names and the last four digits.</string>
     <string name="contact_changed">The saved contact changed. Reload the latest version before editing again. Reloading discards this draft.</string>
     <string name="unreadable_import">Some older data could not be read. You can keep the original on this device and review it in Contacts.</string>
     <string name="recover_import">Keep original and continue</string>

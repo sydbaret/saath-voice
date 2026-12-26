@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import in.saath.voice.domain.command.CommandVocabulary;
 import in.saath.voice.domain.command.VoiceVocabulary;
 import org.json.JSONObject;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.HashSet;
 import java.util.Set;
@@ -51,11 +52,12 @@ public class SpeechConfiguration implements CommandVocabulary {
     public int getConfirmationTimeoutMs() { return bounded("confirmation_timeout_ms", 10_000, 3_000, 15_000); }
     public Set<String> getVoiceCallKeywords() {
         return parseKeywords("voice_call_keywords",
-            "কল,voice call,वॉइस कॉल,ভয়েস কল");
+            "voice,audio,voice call,audio call,वॉइस,वॉयस,आवाज़,ऑडियो,वॉइस कॉल,वॉयस कॉल,आवाज़ कॉल,ऑडियो कॉल,"
+                + "ভয়েস,অডিও,ভয়েস কল,অডিও কল");
     }
     public Set<String> getVideoCallKeywords() {
         return parseKeywords("video_call_keywords",
-            "ভিডিও কল,video call,वीडियो कॉल");
+            "ভিডিও,ভিডিও কল,video,video call,वीडियो,वीडियो कॉल");
     }
     public Set<String> getOpenChatKeywords() {
         return parseKeywords("open_chat_keywords",
@@ -71,7 +73,7 @@ public class SpeechConfiguration implements CommandVocabulary {
     }
     public Set<String> getCallKeywords() {
         return parseKeywords("call_keywords",
-            "call,कॉल");
+            "call,कॉल,কল");
     }
     public Set<String> getNegationKeywords() {
         return parseKeywords("negation_keywords",
@@ -103,6 +105,7 @@ public class SpeechConfiguration implements CommandVocabulary {
     private Set<String> parseKeywords(String key, String defaults) {
         // Older installs stored comma-separated words. Some releases used a StringSet.
         Object stored = prefs.getAll().get(key);
+        if (isPreviousCallDefault(key, stored)) stored = null;
         Set<String> words = new HashSet<>();
         if (stored instanceof Set<?> items) {
             for (Object word : items) {
@@ -115,6 +118,22 @@ public class SpeechConfiguration implements CommandVocabulary {
         }
         words.remove("");
         return words;
+    }
+
+    private static boolean isPreviousCallDefault(String key, Object stored) {
+        if (stored == null) return false;
+        String previous = switch (key) {
+            case "call_keywords" -> "call,कॉल";
+            case "voice_call_keywords" -> "কল,voice call,वॉइस कॉल,ভয়েস কল";
+            case "video_call_keywords" -> "ভিডিও কল,video call,वीडियो कॉल";
+            default -> null;
+        };
+        if (previous == null) return false;
+        if (stored instanceof Set<?> words) {
+            return words.equals(new HashSet<>(Arrays.asList(previous.split(","))))
+                || words.equals(new HashSet<>(Arrays.asList(previousDefault(key).split(","))));
+        }
+        return previous.equals(stored);
     }
 
     // Early versions persisted the shipped defaults as if the user had configured them.

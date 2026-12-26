@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.saath.voice.R
@@ -31,6 +34,19 @@ class SaathUiTest {
 
     private fun tap(id: Int) = awaitNode(hasText(label(id)) and hasClickAction()).performScrollTo().performClick()
 
+    private fun closeSoftKeyboard() {
+        val ime = WindowInsetsCompat.Type.ime()
+        val decor = compose.runOnIdle {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            val window = monitor.getActivitiesInStage(Stage.RESUMED).single().window
+            WindowCompat.getInsetsController(window, window.decorView).hide(ime)
+            window.decorView
+        }
+        compose.waitUntil(10_000) {
+            compose.runOnUiThread { ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == false }
+        }
+    }
+
     @Test
     fun optionalAccessCanBeDeclinedAndPairingNeedsBothInputs() {
         awaitNode(hasContentDescription(label(R.string.btn_settings))).performClick()
@@ -57,7 +73,10 @@ class SaathUiTest {
         tap(R.string.btn_add_person)
         tap(R.string.btn_save)
         awaitNode(hasText(label(R.string.err_exact_name_required))).assertExists()
+        // Finish single-line input before scrolling to Save. IME insets move its tap target.
         awaitNode(hasText(label(R.string.hint_exact_name)) and hasSetTextAction()).performTextInput(name)
+        awaitNode(hasText(name) and hasSetTextAction()).assertIsEnabled()
+        closeSoftKeyboard()
         tap(R.string.btn_save)
         awaitNode(hasText(label(R.string.home_example))).assertExists()
         compose.onAllNodes(hasText(name, substring = true)).assertCountEquals(0)
@@ -68,8 +87,12 @@ class SaathUiTest {
         }
         tap(R.string.btn_edit)
         awaitNode(hasText(name) and hasSetTextAction()).performTextReplacement("$name Patel")
+        awaitNode(hasText("$name Patel") and hasSetTextAction()).assertIsEnabled()
+        closeSoftKeyboard()
         tap(R.string.btn_save)
         awaitNode(hasText("$name Patel")).assertExists()
+        awaitNode(hasContentDescription(compose.activity.getString(R.string.teach_person, "$name Patel")))
+            .assertIsEnabled()
         tap(R.string.btn_teach)
         awaitNode(hasText(label(R.string.nickname_label)) and hasSetTextAction()).performTextInput("Mimi")
         tap(R.string.nickname_add)
@@ -87,6 +110,75 @@ class SaathUiTest {
         awaitNode(hasText("$name Patel")).assertExists()
         tap(R.string.btn_delete)
         awaitNode(hasText(label(R.string.btn_delete)) and hasAnyAncestor(isDialog())).performClick()
+        awaitNode(hasText(label(R.string.msg_no_contacts))).assertExists()
+    }
+
+    @Test
+    fun rejectedNameCanBeFixedWithoutLosingThePronunciation() {
+        fun field(id: Int) = awaitNode(hasText(label(id)) and hasSetTextAction()).performScrollTo()
+        awaitNode(hasText(label(R.string.home_empty))).assertExists()
+        tap(R.string.btn_add_person)
+        field(R.string.hint_exact_name).performTextInput("First")
+        tap(R.string.btn_save)
+        awaitNode(hasText(label(R.string.home_example))).assertExists()
+        tap(R.string.btn_add_person)
+        field(R.string.hint_exact_name).performTextInput("First")
+        field(R.string.hint_language_variations).performTextInput("Moonlight")
+        tap(R.string.btn_save)
+        awaitNode(hasText(label(R.string.nickname_conflict))).assertExists()
+        field(R.string.hint_exact_name).assertIsEnabled().performTextReplacement("Second")
+        awaitNode(hasText("Moonlight") and hasSetTextAction()).assertIsEnabled()
+        tap(R.string.btn_save)
+        awaitNode(hasText(label(R.string.home_example))).assertExists()
+        tap(R.string.btn_find_contact)
+        field(R.string.search_hint).performTextInput("Moonlight")
+        awaitNode(hasText("Second")).assertExists()
+        tap(R.string.btn_edit)
+        awaitNode(hasText("Moonlight") and hasSetTextAction()).assertExists()
+        awaitNode(hasContentDescription(label(R.string.ui_back))).performClick()
+        tap(R.string.btn_delete)
+        awaitNode(hasText(label(R.string.btn_delete)) and hasAnyAncestor(isDialog())).performClick()
+        awaitNode(hasText(label(R.string.no_match))).assertExists()
+        field(R.string.search_hint).performTextClearance()
+        awaitNode(hasText("First")).assertExists()
+        tap(R.string.btn_delete)
+        awaitNode(hasText(label(R.string.btn_delete)) and hasAnyAncestor(isDialog())).performClick()
+        awaitNode(hasText(label(R.string.msg_no_contacts))).assertExists()
+    }
+
+    @Test
+    fun linkingAndRemovingANumberRequireReviewOfTheDisplayedPerson() {
+        fun field(id: Int) = awaitNode(hasText(label(id)) and hasSetTextAction()).performScrollTo()
+        fun dialogButton(id: Int) = awaitNode(hasText(label(id)) and hasAnyAncestor(isDialog())).performClick()
+        val person = "Synthetic Person"
+        val number = "+12025550112"
+        awaitNode(hasText(label(R.string.home_empty))).assertExists()
+        tap(R.string.btn_add_person)
+        field(R.string.hint_exact_name).performTextReplacement(person)
+        field(R.string.whatsapp_number_label).performTextReplacement(number)
+        closeSoftKeyboard()
+        tap(R.string.btn_save)
+        val confirm = compose.activity.getString(R.string.whatsapp_number_confirm, person, number)
+        awaitNode(hasText(confirm) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        dialogButton(R.string.btn_cancel)
+        awaitNode(hasText(number) and hasSetTextAction()).assertIsEnabled()
+        tap(R.string.btn_save)
+        dialogButton(R.string.whatsapp_number_save)
+        awaitNode(hasText(label(R.string.home_example))).assertExists()
+        tap(R.string.btn_find_contact)
+        val ending = compose.activity.getString(R.string.whatsapp_number_ending, number.takeLast(4))
+        awaitNode(hasText(ending)).assertExists()
+        tap(R.string.btn_edit)
+        awaitNode(hasText(number) and hasSetTextAction()).performScrollTo().performTextClearance()
+        closeSoftKeyboard()
+        tap(R.string.btn_save)
+        val remove = compose.activity.getString(R.string.whatsapp_number_remove, person, number)
+        awaitNode(hasText(remove) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        dialogButton(R.string.whatsapp_number_unlink)
+        awaitNode(hasText(person)).assertExists()
+        compose.onAllNodes(hasText(ending)).assertCountEquals(0)
+        tap(R.string.btn_delete)
+        dialogButton(R.string.btn_delete)
         awaitNode(hasText(label(R.string.msg_no_contacts))).assertExists()
     }
 

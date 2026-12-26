@@ -173,8 +173,12 @@ private fun ContactCard(
     )) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(contact.exactName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            contact.whatsAppNumber?.let {
+                Text(stringResource(R.string.whatsapp_number_ending, it.takeLast(4)),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
             val details = with(contact) {
-                (listOf(spokenName, hindiPronunciation, bengaliPronunciation, relationships) + nicknamesList)
+                (listOf(spokenName, hindiPronunciation, bengaliPronunciation, relationships) + nicknamesList + pronunciations)
                     .filter { it.isNotBlank() && it != exactName }.distinct()
             }
             if (details.isNotEmpty()) {

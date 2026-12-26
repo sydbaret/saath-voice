@@ -11,6 +11,8 @@ import android.os.Looper;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.test.core.app.ApplicationProvider;
 import in.saath.voice.config.SpeechConfiguration;
+import in.saath.voice.domain.Contact;
+import in.saath.voice.domain.interaction.ConfirmedNavigation;
 import in.saath.voice.domain.command.CommandType;
 import in.saath.voice.domain.interaction.NavigationResult;
 import java.util.ArrayList;
@@ -75,10 +77,108 @@ public class WhatsAppNavigationTest {
     }
 
     private Runnable request() {
-        return navigation.navigate(CommandType.VIDEO_CALL, "Rishu", result -> {
+        return navigation.navigate(new ConfirmedNavigation(CommandType.VIDEO_CALL, new Contact("Rishu"), () -> true), result -> {
             results.add(result);
             return Unit.INSTANCE;
         });
+    }
+
+    private ConfirmedNavigation linked() {
+        return new ConfirmedNavigation(CommandType.VIDEO_CALL,
+            new Contact("Synthetic", "", "", "", "local-id", "", List.of(), "", false, "+12025550123"),
+            () -> true);
+    }
+
+    @Test
+    public void onlyOnePackageScopedChatIntentCanConsumeEachApproval() {
+        navigation = new WhatsAppNavigation(config, service);
+        ConfirmedNavigation link = linked();
+        for (int i = 0; i < 2; i++) navigation.navigate(link, outcome -> {
+            results.add(outcome);
+            return Unit.INSTANCE;
+        });
+        var intent = org.mockito.ArgumentCaptor.forClass(Intent.class);
+        verify(service, times(1)).startActivity(intent.capture());
+        assertEquals(Intent.ACTION_VIEW, intent.getValue().getAction());
+        assertEquals("https://wa.me/12025550123", intent.getValue().getDataString());
+        assertEquals(PACKAGE, intent.getValue().getPackage());
+        assertNull(intent.getValue().getExtras());
+        assertEquals(NavigationResult.LINK_SENT, results.get(0));
+        assertFalse(results.get(1).getSuccess());
+        verify(service, never()).getRootInActiveWindow();
+    }
+
+    @Test
+    public void untypedInvalidRevokedLockedAndCancelledRequestsHaveNoLaunch() {
+        navigation.attach(service);
+        var valid = linked().getContact();
+        boolean[] current = {true};
+        when(power.isInteractive()).thenAnswer(call -> {
+            current[0] = false; // Revoked between the first check and the intent.
+            return true;
+        });
+        for (var item : List.of(
+                new ConfirmedNavigation(CommandType.CALL, valid, () -> true),
+                new ConfirmedNavigation(CommandType.CANCEL, valid, () -> true),
+                new ConfirmedNavigation(CommandType.UNKNOWN, valid, () -> true),
+                new ConfirmedNavigation(CommandType.OPEN_CHAT, valid, () -> false),
+                new ConfirmedNavigation(CommandType.OPEN_CHAT, valid, () -> current[0]))) {
+            navigation.navigate(item, outcome -> { results.add(outcome); return Unit.INSTANCE; });
+        }
+        for (String invalid : List.of("", "12025550123", "+12025550123?text=x", "+1202", "+1 2025550123")) {
+            var contact = new Contact("Synthetic", "", "", "", "id", "", List.of(), "", false, invalid);
+            navigation.navigate(new ConfirmedNavigation(CommandType.VOICE_CALL, contact, () -> true),
+                outcome -> { results.add(outcome); return Unit.INSTANCE; });
+        }
+        when(keyguard.isDeviceLocked()).thenReturn(true);
+        navigation.navigate(linked(), outcome -> { results.add(outcome); return Unit.INSTANCE; });
+        assertEquals(11, results.size());
+        assertTrue(results.stream().noneMatch(NavigationResult::getSuccess));
+        verify(service, never()).startActivity(any());
+        verify(service, never()).getRootInActiveWindow();
+    }
+
+    @Test
+    public void chatLinkFailureNeverFallsBackToBrowserOrAnotherLaunch() {
+        navigation.attach(service);
+        doThrow(new android.content.ActivityNotFoundException()).when(service).startActivity(any());
+        navigation.navigate(linked(), outcome -> { results.add(outcome); return Unit.INSTANCE; });
+        verify(service).startActivity(any());
+        verify(service.getPackageManager(), never()).getLaunchIntentForPackage(anyString());
+        assertEquals(List.of(NavigationResult.UNAVAILABLE), results);
+    }
+
+    @Test
+    public void existingChatNumberIsReadOnlyAndANameGroupOrWrongNumberCannotProveIdentity() {
+        navigation.attach(service);
+        var title = node("conversation_contact_name");
+        when(title.getText()).thenReturn("Synthetic");
+        var entry = node("entry");
+        when(entry.isEditable()).thenReturn(true);
+        var number = node("conversation_contact_number");
+        var button = node("video_call");
+        var group = node("group_participants");
+        var dialog = node("button1");
+        for (int i = 0; i < 6; i++) {
+            navigation.navigate(linked(), outcome -> { results.add(outcome); return Unit.INSTANCE; });
+            when(number.getText()).thenReturn(i == 0 ? "+12025550124" : "+12025550123");
+            if (i == 1) show(title, entry, button);
+            else if (i == 2 || i == 3) {
+                when(group.isVisibleToUser()).thenReturn(i == 2);
+                show(title, entry, button, number, group);
+            } else if (i == 4) show(title, entry, button, number, dialog);
+            else {
+                show(title, entry, button, number);
+                shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+            }
+            assertEquals(i + 1, results.size());
+            assertEquals(i == 5 ? NavigationResult.NUMBER_VISIBLE : NavigationResult.CHANGED, results.get(i));
+        }
+        for (var item : List.of(title, entry, number, button, group, dialog)) {
+            verify(item, never()).performAction(anyInt());
+            verify(item, never()).performAction(anyInt(), any());
+        }
+        verify(service, times(6)).startActivity(any());
     }
 
     @Test

@@ -9,6 +9,7 @@ import org.robolectric.Shadows.shadowOf
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.*
@@ -24,6 +25,12 @@ class AudioPlaybackManagerTest {
     private val playback = AudioPlaybackManager(app)
     private val listener = mock(AudioPlaybackManager.PlaybackStateListener::class.java)
     private val players = mutableListOf<Pair<MediaPlayer, ShadowMediaPlayer>>()
+
+    @Before fun enablePlaybackInFixture() {
+        val system = app.getSystemService(AudioManager::class.java)!!
+        system.setStreamVolume(AudioManager.STREAM_MUSIC, 1, 0)
+        shadowOf(system).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+    }
 
     private fun playClip(): File {
         val clip = SpeechAudio.create(app, "saath_tts_").apply { writeBytes(silentWav()) }
@@ -41,14 +48,55 @@ class AudioPlaybackManagerTest {
         playback.stop()
         playback.release()
         assertFalse(first.exists())
+        playback.setListener(listener)
         val second = playClip()
         oldCallback.onCompletion(players[0].first)
         verify(listener, never()).onPlaybackCompleted()
         assertTrue(second.exists())
+        players[1].second.invokePreparedListener()
         players[1].second.invokeCompletionListener()
         verify(listener).onPlaybackCompleted()
         assertFalse(second.exists())
         assertEquals(AudioPlaybackManager.PlaybackState.COMPLETED, playback.currentState)
+    }
+
+    @Test fun completionWithoutPlaybackAndDuplicateCallbacksNeverCountAsReadback() {
+        playback.setListener(listener)
+        ShadowMediaPlayer.setCreateListener { player, shadow -> players.add(player to shadow) }
+        val file = playClip()
+        val (player, shadow) = players.single()
+        val completion = shadow.onCompletionListener
+        val prepared = shadow.onPreparedListener
+        completion.onCompletion(player)
+        prepared.onPrepared(player)
+        completion.onCompletion(player)
+        verify(listener).onPlaybackError(anyString())
+        verify(listener, never()).onPlaybackCompleted()
+        assertFalse(file.exists())
+    }
+
+    @Test fun mutedStartOrEndOfPlaybackCannotArmAReply() {
+        playback.setListener(listener)
+        ShadowMediaPlayer.setCreateListener { player, shadow -> players.add(player to shadow) }
+        val system = app.getSystemService(AudioManager::class.java)!!
+        val originalVolume = system.getStreamVolume(AudioManager.STREAM_MUSIC)
+        try {
+            for (muteBeforeStart in listOf(true, false)) {
+                val file = playClip()
+                val (player, shadow) = players.last()
+                val completion = shadow.onCompletionListener
+                system.setStreamVolume(AudioManager.STREAM_MUSIC, if (muteBeforeStart) 0 else 1, 0)
+                shadow.invokePreparedListener()
+                if (!muteBeforeStart) assertTrue(player.isPlaying)
+                system.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                completion.onCompletion(player)
+                assertFalse(file.exists())
+            }
+        } finally {
+            system.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
+        }
+        verify(listener, times(2)).onPlaybackError(anyString())
+        verify(listener, never()).onPlaybackCompleted()
     }
 
     @Test fun errorReleasesTheAudioAndDoesNotDeleteFilesOutsideCache() {

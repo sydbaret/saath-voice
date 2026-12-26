@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.ContactRepair
 import `in`.saath.voice.domain.ContactRepository
+import `in`.saath.voice.domain.DuplicateWhatsAppNumber
 import `in`.saath.voice.domain.StaleContact
 import java.util.Collections
 import kotlinx.coroutines.Dispatchers
@@ -75,8 +76,8 @@ class RoomContactRepository(
     private suspend fun write(
         replacement: Contact, original: Contact?, repairKey: String?, validate: ((List<Contact>) -> Unit)?
     ) {
-        val row = replacement.toRow()
         update { current ->
+            val row = replacement.toRow()
             val persisted = row.toContact()
             val next = current.toMutableList()
             val index = next.indexOfFirst { it.id == persisted.id }
@@ -86,6 +87,9 @@ class RoomContactRepository(
                     if (dao.find(row.id)?.toContact() != original ||
                         (original != null && original.id != row.id)) throw StaleContact()
                     validate(next)
+                }
+                if (row.whatsAppNumber != null && dao.numberInUse(row.whatsAppNumber, row.id)) {
+                    throw DuplicateWhatsAppNumber()
                 }
                 if (repairKey != null) {
                     if (!repairKey.startsWith("repair:") || dao.finishRepair(repairKey) != 1) throw StaleContact()

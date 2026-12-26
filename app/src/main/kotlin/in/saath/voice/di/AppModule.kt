@@ -12,6 +12,7 @@ import `in`.saath.voice.data.local.RoomContactRepository
 import `in`.saath.voice.domain.ContactRepository
 import `in`.saath.voice.domain.command.CommandParser
 import `in`.saath.voice.domain.interaction.ContactNavigation
+import `in`.saath.voice.domain.interaction.VoiceOwner
 import `in`.saath.voice.domain.interaction.VoiceInteractionManager
 import `in`.saath.voice.language.LanguageManager
 import `in`.saath.voice.speech.SpeechProviderManager
@@ -30,6 +31,7 @@ val appModule = module {
         RoomContactRepository(get(), androidContext().getSharedPreferences("contact_prefs", Context.MODE_PRIVATE))
     }
 
+    single { VoiceOwner() }
     single { WhatsAppNavigation(get(), androidContext()) }
     single<ContactNavigation> { get<WhatsAppNavigation>() }
     factory { CommandParser(get(), get<SpeechConfiguration>()) }
@@ -37,6 +39,6 @@ val appModule = module {
     factory<SpeechSynthesisProvider> { SpeechProviderManager.synthesis(androidContext(), get(), get(), get()) }
     factory {
         VoiceInteractionManager(androidContext(), get(), get(), get(), get(), get(),
-            AudioPlaybackManager(androidContext()))
+            AudioPlaybackManager(androidContext()), backend = get(), owner = get())
     }
 }

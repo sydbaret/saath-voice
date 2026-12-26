@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import `in`.saath.voice.R
 import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.ContactRepository
+import `in`.saath.voice.domain.DuplicateWhatsAppNumber
 import `in`.saath.voice.domain.StaleContact
 import `in`.saath.voice.domain.command.CommandParser
 import `in`.saath.voice.speech.SpeechFailure
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -32,11 +34,15 @@ internal data class ContactDraft(
     val relationship: String = "",
     val nicknames: List<String> = emptyList(),
     val newNickname: String = "",
-    val languageVariations: String = ""
+    val languageVariations: String = "",
+    val reviewVariations: Boolean? = null,
+    val whatsAppNumber: String = ""
 ) : Serializable
 
 private fun Contact.draft() = ContactDraft(
-    exactName, spokenName, hindiPronunciation, bengaliPronunciation, relationships, nicknamesList, "", languageVariations
+    exactName, spokenName, hindiPronunciation, bengaliPronunciation, relationships, nicknamesList, "", languageVariations,
+    reviewVariations = false.takeIf { languageVariations.isNotBlank() && !variationsApproved },
+    whatsAppNumber = whatsAppNumber.orEmpty()
 )
 
 internal sealed interface EditorState {
@@ -50,7 +56,8 @@ internal sealed interface EditorState {
         val speech: NicknameSpeech? = null,
         val repairSource: String? = null,
         val stale: Boolean = false,
-        val replacementConfirmed: Boolean? = null
+        val replacementConfirmed: Boolean? = null,
+        val numberToReview: String? = null
     ) : EditorState {
         val recording get() = speech is NicknameSpeech.Active
     }
@@ -87,23 +94,25 @@ internal class ContactEditorViewModel(
 
     init { load() }
 
-    fun load() {
+    private fun load(discardStale: Boolean = false) {
         mutableState.value = EditorState.Loading
         viewModelScope.launch {
             try {
                 val people = repository.contacts.first()
                 original = people.firstOrNull { it.id == targetId }
-                val prior = saved.get<ContactDraft>("original")
-                val restored = saved.get<ContactDraft>("draft")
+                val prior = saved.get<ContactDraft>("original").takeUnless { discardStale }
+                val restored = saved.get<ContactDraft>("draft").takeUnless { discardStale }
                 val repair = repairKey?.let { key -> repository.repairs.first().find { it.key == key } }
                 legacy = repair?.draft?.copy(id = targetId)
                 val initial = original?.draft() ?: legacy?.draft() ?: ContactDraft()
                 // A process can die after commit and before the editor receives its completion.
-                if (saved.get<Boolean>("committing") == true && original != null && restored == initial) {
+                if (original != null && saved.get<ContactDraft>("pendingSave") == initial) {
                     mutableState.value = EditorState.Saved
                 } else if ((id != null && original == null) || (repairKey != null && repair == null)) {
                     mutableState.value = EditorState.Error
                 } else {
+                    saved.remove<ContactDraft>("pendingSave")
+                    if (discardStale) saved.remove<ContactDraft>("draft")
                     val stale = prior != null && prior != initial
                     mutableState.value = EditorState.Editing(restored ?: initial, repairSource = repair?.source,
                         stale = stale, error = if (stale) R.string.contact_changed else null,
@@ -111,6 +120,7 @@ internal class ContactEditorViewModel(
                     if (prior == null) saved["original"] = initial
                 }
             } catch (cancelled: CancellationException) {
+                mutableState.value = EditorState.Error
                 throw cancelled
             } catch (_: Exception) {
                 mutableState.value = EditorState.Error
@@ -119,10 +129,9 @@ internal class ContactEditorViewModel(
     }
 
     fun reload() {
-        saved.remove<Boolean>("committing")
-        saved.remove<ContactDraft>("original")
-        saved.remove<ContactDraft>("draft")
-        load()
+        val current = state.value
+        if (current == EditorState.Error) load()
+        else if (current is EditorState.Editing && current.stale) load(discardStale = true)
     }
 
     private fun edit(block: EditorState.Editing.() -> EditorState.Editing) {
@@ -133,29 +142,37 @@ internal class ContactEditorViewModel(
         val current = state.value as? EditorState.Editing ?: return
         if (current.saving || current.stale || current.recording) return
         saved["draft"] = draft
-        edit { copy(draft = draft, error = null, speech = null) }
+        edit { copy(draft = draft, error = null, speech = null, numberToReview = null) }
     }
 
-    fun change(draft: ContactDraft) = updateDraft(draft)
+    fun change(draft: ContactDraft) {
+        // Appending to an old list must not silently approve the inherited entries.
+        val prior = original ?: legacy
+        val review = if (prior != null && !prior.variationsApproved && prior.languageVariations.isNotBlank()) {
+            val old = Contact.splitTerms(prior.languageVariations).map(Contact::normalized)
+            val retained = draft.languageVariations == prior.languageVariations ||
+                Contact.splitTerms(draft.languageVariations).any { Contact.normalized(it) in old }
+            if (retained) draft.reviewVariations == true else null
+        } else null
+        updateDraft(draft.copy(reviewVariations = review))
+    }
 
     fun confirmDocumentReplacement(confirmed: Boolean) {
         edit { if (replacementConfirmed != null) copy(replacementConfirmed = confirmed) else this }
     }
 
-    private fun candidate(draft: ContactDraft) =
-        try {
-            (original ?: legacy ?: Contact(draft.exactName, id = targetId)).copy(
-                exactName = draft.exactName.trim(),
-                spokenName = draft.spokenName.trim(),
-                hindiPronunciation = draft.hindi.trim(),
-                bengaliPronunciation = draft.bengali.trim(),
-                relationships = draft.relationship.trim(),
-                nicknamesList = draft.nicknames,
-                languageVariations = draft.languageVariations
-            )
-        } catch (e: Exception) {
-            throw RuntimeException("candidate failed", e)
-        }
+    private fun candidate(draft: ContactDraft) = Contact(
+        id = targetId,
+        exactName = draft.exactName.trim(),
+        spokenName = draft.spokenName.trim(),
+        hindiPronunciation = draft.hindi.trim(),
+        bengaliPronunciation = draft.bengali.trim(),
+        relationships = draft.relationship.trim(),
+        nicknamesList = draft.nicknames,
+        languageVariations = draft.languageVariations,
+        variationsApproved = draft.languageVariations.isNotBlank() && draft.reviewVariations != false,
+        whatsAppNumber = draft.whatsAppNumber.ifEmpty { null }
+    )
 
     private fun uniqueMatch(alias: String, draft: ContactDraft): Boolean {
         val snapshot = repository.loadAll().filterNot { it.id == targetId } + candidate(draft)
@@ -172,25 +189,67 @@ internal class ContactEditorViewModel(
         val current = state.value as? EditorState.Editing ?: return
         if (current.saving || current.stale || current.recording) return
         if (name.isBlank()) return edit { copy(error = R.string.nickname_required) }
-        mutableState.value = current.copy(saving = true, speech = null)
+        val draft = if (current.speech is NicknameSpeech.Review) current.draft.copy(newNickname = name)
+            else current.draft
+        saved["draft"] = draft
+        submit(current.copy(draft = draft)) {
+            val updated = withNickname(draft, name)
+            if (!scan { uniqueMatch(name, updated) }) throw AliasConflict()
+            saved["draft"] = updated
+            current.copy(draft = updated, speech = null, error = null)
+        }
+    }
+
+    // Only the operation owns the busy state. Recover from the editable snapshot, including
+    // when cancellation interrupts a suspended scan or write. All state publication is on Main.
+    private fun submit(current: EditorState.Editing, operation: suspend () -> EditorState) {
+        val ready = current.copy(speech = null, error = null)
+        mutableState.value = ready.copy(saving = true)
         viewModelScope.launch {
-            val draft = try { withNickname(current.draft, name) } catch (_: AliasConflict) { null }
-            val accepted = draft != null && scan { uniqueMatch(name, draft) }
-            mutableState.value = current.copy(speech = null,
-                error = if (accepted) null else R.string.nickname_conflict)
-            if (accepted) updateDraft(checkNotNull(draft))
+            val result = try {
+                operation()
+            } catch (cancelled: CancellationException) {
+                // An interrupted operation in a live editor has no pending completion.
+                // Keep the marker on owner teardown in case Room already committed.
+                if (isActive) saved.remove<ContactDraft>("pendingSave")
+                mutableState.value = ready.copy(error = R.string.save_failed)
+                throw cancelled
+            } catch (_: AliasConflict) {
+                ready.copy(error = R.string.nickname_conflict)
+            } catch (_: DuplicateWhatsAppNumber) {
+                ready.copy(error = R.string.whatsapp_number_taken)
+            } catch (_: StaleContact) {
+                ready.copy(error = R.string.contact_changed, stale = true)
+            } catch (_: Exception) {
+                ready.copy(error = R.string.save_failed)
+            }
+            if (result != EditorState.Saved) saved.remove<ContactDraft>("pendingSave")
+            mutableState.value = result
         }
     }
 
     private suspend fun <T> scan(block: () -> T): T =
         if (repository.loadAll().size < 32) block() else withContext(Dispatchers.Default) { block() }
 
-    fun requestSpeech(test: Boolean) {
+    fun requestSpeech(test: Boolean): Boolean {
+        val current = state.value as? EditorState.Editing ?: return false
+        if (testing != null || current.saving || current.stale || current.recording) return false
         testing = test
+        deadline = viewModelScope.launch {
+            delay(30_000)
+            testing = null
+            edit { copy(error = R.string.widget_permission_missing) }
+        }
+        return true
+    }
+
+    fun foregroundLost() {
+        if (testing != null || (state.value as? EditorState.Editing)?.recording == true) cancelSpeech()
     }
 
     fun permissionResult(granted: Boolean) {
         val test = testing ?: return
+        deadline?.cancel()
         testing = null
         if (!granted) return edit { copy(error = R.string.widget_permission_missing) }
         val current = state.value as? EditorState.Editing ?: return
@@ -205,6 +264,8 @@ internal class ContactEditorViewModel(
             }
         }
         val listener = object : SpeechResultListener {
+            private var finished = false
+            override fun onReadyForSpeech() = progress(NicknameSpeech.Listening)
             override fun onSpeechStarted() = progress(NicknameSpeech.Listening)
             override fun onTranscribing() = progress(NicknameSpeech.Transcribing)
             override fun onResult(result: String) = complete(result.trim(), null)
@@ -213,17 +274,30 @@ internal class ContactEditorViewModel(
 
             private fun progress(value: NicknameSpeech.Active) {
                 viewModelScope.launch {
-                    if (token == request) edit { copy(speech = value) }
+                    if (token == request && !finished) edit { copy(speech = value) }
                 }
             }
 
             private fun complete(text: String, failure: Int?) {
                 viewModelScope.launch {
-                    if (token != request) return@launch
+                    if (token != request || finished) return@launch
+                    finished = true
+                    recognizer.stop()
                     deadline?.cancel()
-                    val match = test && text.isNotBlank() && scan {
-                        current.draft.nicknames.any { Contact.normalized(it) == Contact.normalized(text) } &&
-                            uniqueMatch(text, current.draft)
+                    val match = try {
+                        test && text.isNotBlank() && scan {
+                            current.draft.nicknames.any { Contact.normalized(it) == Contact.normalized(text) } &&
+                                uniqueMatch(text, current.draft)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        if (token == request) cancelSpeech()
+                        throw cancelled
+                    } catch (_: Exception) {
+                        if (token == request) {
+                            request++
+                            edit { copy(speech = null, error = R.string.load_failed) }
+                        }
+                        return@launch
                     }
                     if (token != request) return@launch
                     request++
@@ -255,39 +329,65 @@ internal class ContactEditorViewModel(
     fun save() {
         val current = state.value as? EditorState.Editing ?: return
         if (current.saving || current.stale || current.recording || current.speech is NicknameSpeech.Review) return
-        if (current.replacementConfirmed == false) return
+        if (current.replacementConfirmed == false || current.numberToReview != null) return
         if (current.draft.exactName.isBlank()) {
             mutableState.value = current.copy(error = R.string.err_exact_name_required, saving = false)
             return
         }
-        val editing = current.copy(saving = true, error = null)
-        mutableState.value = editing
-        viewModelScope.launch {
-            try {
-                val draft = editing.draft
-                val contact = candidate(if (draft.newNickname.isBlank()) draft else withNickname(draft, draft.newNickname))
-                repository.saveEdit(original, contact, repairKey) { proposed ->
-                    val taught = contact.nicknamesList + contact.relationTerms +
-                        listOf(contact.spokenName, contact.hindiPronunciation, contact.bengaliPronunciation, contact.languageVariations)
-                    if (taught.filter(String::isNotBlank).any {
-                            parser.resolveAlias(it, proposed).matches.any { it.id != targetId }
-                        }) {
-                        throw AliasConflict()
-                    }
-                    val exact = Contact.normalized(contact.exactName)
-                    if (parser.resolveAlias(contact.exactName, proposed).matches.any { other ->
-                            other.id != targetId && (Contact.normalized(other.exactName) != exact ||
-                                other.hasNickname(contact.exactName))
-                        }) throw AliasConflict()
-                }
-                mutableState.value = EditorState.Saved
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: AliasConflict) {
-                mutableState.value = editing.copy(error = R.string.nickname_conflict)
-            } catch (_: StaleContact) {
-                mutableState.value = editing.copy(error = R.string.contact_changed, stale = true)
+        val draft = current.draft
+        if (draft.reviewVariations == false && draft.languageVariations != (original ?: legacy)?.languageVariations) {
+            return edit { copy(error = R.string.review_required) }
+        }
+        val number = draft.whatsAppNumber.ifEmpty { null }
+        if (number != null && !Contact.isValidWhatsAppNumber(number)) {
+            return edit { copy(error = R.string.whatsapp_number_invalid) }
+        }
+        val previous = original?.whatsAppNumber
+        if (number != previous || (number != null && draft.exactName.trim() != original?.exactName)) {
+            return edit { copy(numberToReview = number ?: previous, error = null) }
+        }
+        persist(current)
+    }
+
+    // Approval is single-use and belongs to the exact dialog shown. Restoring a draft never saves it.
+    fun reviewNumber(shown: EditorState.Editing, accepted: Boolean) {
+        if (shown !== state.value || shown.numberToReview == null) return
+        val reviewed = shown.copy(numberToReview = null)
+        if (accepted) persist(reviewed) else mutableState.value = reviewed
+    }
+
+    private fun persist(current: EditorState.Editing) {
+        val draft = current.draft
+        submit(current) {
+            val contact = candidate(if (draft.newNickname.isBlank()) draft else withNickname(draft, draft.newNickname))
+            val variations = contact.pronunciations.map(Contact::normalized)
+            if (contact.variationsApproved && (variations.isEmpty() || variations.distinct().size != variations.size)) {
+                throw AliasConflict()
             }
+            saved["pendingSave"] = contact.draft()
+            val before = original
+            repository.saveEdit(before, contact, repairKey) { proposed ->
+                // An existing conflict on the other form must remain ambiguous but repairable.
+                // Validate each new association, including an explicit review of unchanged text.
+                val taught = buildList {
+                    addAll(contact.nicknamesList - before?.nicknamesList.orEmpty())
+                    addAll(contact.relationTerms - before?.relationTerms.orEmpty())
+                    if (contact.spokenName != before?.spokenName) add(contact.spokenName)
+                    if (contact.hindiPronunciation != before?.hindiPronunciation) add(contact.hindiPronunciation)
+                    if (contact.bengaliPronunciation != before?.bengaliPronunciation) add(contact.bengaliPronunciation)
+                    if (contact.pronunciations != before?.pronunciations) addAll(variations)
+                }
+                for (alias in taught.filter(String::isNotBlank).distinct()) {
+                    if (parser.resolveAlias(alias, proposed).matches.singleOrNull()?.id != targetId) throw AliasConflict()
+                }
+                if (contact.exactName != before?.exactName) {
+                    val exact = Contact.normalized(contact.exactName)
+                    if (proposed.any { it.id != targetId && Contact.normalized(it.exactName) == exact } ||
+                        parser.resolveAlias(contact.exactName, proposed).matches.any { it.id != targetId }
+                    ) throw AliasConflict()
+                }
+            }
+            EditorState.Saved
         }
     }
 

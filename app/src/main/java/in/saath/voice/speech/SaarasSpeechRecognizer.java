@@ -49,21 +49,29 @@ public class SaarasSpeechRecognizer implements SpeechRecognizer {
         long turn = generation;
         currentListener = listener;
         audioRecorder.setCallback(new AudioRecorder.Callback() {
+            private File submitted;
+
             @Override public void onReadyForSpeech() {
-                if (turn == generation && currentListener != null) listener.onReadyForSpeech();
+                if (submitted == null && turn == generation && currentListener != null) listener.onReadyForSpeech();
             }
 
             @Override public void onSpeechStarted() {
-                if (turn == generation && currentListener != null) listener.onSpeechStarted();
+                if (submitted == null && turn == generation && currentListener != null) listener.onSpeechStarted();
             }
 
             @Override public void onFailure(SpeechFailure failure) {
-                if (turn != generation || currentListener == null) return;
+                if (submitted != null || turn != generation || currentListener == null) return;
                 currentListener = null;
                 listener.onFailure(failure);
             }
 
             @Override public void onRecordingComplete(File file) {
+                // Only one capture can be submitted. A repeated callback for the same
+                // file must not remove a clip still being streamed by the first upload.
+                if (submitted != null) {
+                    if (!submitted.equals(file)) SpeechAudio.discard(file);
+                    return;
+                }
                 if (turn != generation || currentListener == null || !isAvailable()) {
                     SpeechAudio.discard(file);
                     onFailure(SpeechFailure.DISCONNECTED);
@@ -74,9 +82,11 @@ public class SaarasSpeechRecognizer implements SpeechRecognizer {
                     onFailure(SpeechFailure.INVALID_RESPONSE);
                     return;
                 }
+                submitted = file;
                 listener.onTranscribing();
                 if (turn != generation || !isAvailable()) {
                     SpeechAudio.discard(file);
+                    submitted = null;
                     onFailure(SpeechFailure.DISCONNECTED);
                     return;
                 }
@@ -97,12 +107,14 @@ public class SaarasSpeechRecognizer implements SpeechRecognizer {
             request.cancel(true);
             request = null;
         }
+        main.removeCallbacksAndMessages(null);
     }
 
     private void transcribe(File file, SpeechResultListener listener, long turn) {
         CompletableFuture<String> future;
         try {
-            future = backendClient.speechToTextMultipart(file, language, config.getSaarasModel(), config.getSaarasMode());
+            future = backendClient.speechToTextMultipart(
+                file, language, config.getSaarasModel(), config.getSaarasMode(), sessionCurrent);
         } catch (RuntimeException failure) {
             SpeechAudio.discard(file);
             currentListener = null;

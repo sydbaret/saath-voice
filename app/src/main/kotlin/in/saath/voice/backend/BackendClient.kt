@@ -26,15 +26,17 @@ import java.util.function.BooleanSupplier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.future.future
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -71,6 +73,19 @@ class BackendClient(private val config: SpeechConfiguration) {
             .proxy(Proxy.NO_PROXY)
             .followRedirects(false)
             .retryOnConnectionFailure(false)
+            // OkHttp can follow a 503 Retry-After: 0 independently of connection retries.
+            // Neither chargeable speech POSTs nor a pairing code may be replayed.
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val body = request.body ?: return@addInterceptor chain.proceed(request)
+                val once = object : RequestBody() {
+                    override fun isOneShot() = true
+                    override fun contentType() = body.contentType()
+                    override fun contentLength() = body.contentLength()
+                    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+                }
+                chain.proceed(request.newBuilder().method(request.method, once).build())
+            }
             .addInterceptor(SpeechResponseLimit())
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(config.timeoutMs.toLong(), TimeUnit.MILLISECONDS)
@@ -97,7 +112,7 @@ class BackendClient(private val config: SpeechConfiguration) {
     internal fun useSession(value: Session?) {
         val old = current
         current = value
-        if (old !== value) old?.requests?.coroutineContext?.cancelChildren()
+        if (old !== value) old?.requests?.cancel()
     }
 
     private fun <T> request(
@@ -141,10 +156,13 @@ class BackendClient(private val config: SpeechConfiguration) {
     }
 
     // The Java providers cancel their futures on stop. Cancellation propagates to Retrofit.
+    @JvmOverloads
     fun speechToTextMultipart(
-        file: File, language: String, model: String, mode: String
+        file: File, language: String, model: String, mode: String,
+        sessionCurrent: BooleanSupplier = BooleanSupplier { true }
     ): CompletableFuture<String> = request(Provider.SAARAS, model, language) {
         validateRecording(file)
+        if (!sessionCurrent.asBoolean) throw CancellationException("Expired recording")
         val text = "text/plain".toMediaType()
         val part = MultipartBody.Part.createFormData(
             "file", "speech.wav", file.asRequestBody("audio/wav".toMediaType())

@@ -48,6 +48,7 @@ class AudioRecorder(context: Context, private val config: SpeechConfiguration) {
     fun start() {
         cancel()
         val listener = checkNotNull(callback)
+        callback = null
         job = scope.launch {
             var pending: File? = null
             try {
@@ -61,8 +62,8 @@ class AudioRecorder(context: Context, private val config: SpeechConfiguration) {
                     }
                     output
                 }
-                pending = null
                 listener.onRecordingComplete(file)
+                pending = null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

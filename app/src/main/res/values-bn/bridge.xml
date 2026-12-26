@@ -7,8 +7,10 @@
     <string name="bridge_certificate_error">আপনার কম্পিউটার থেকে আসা সর্বশেষ Saath-bridge.txt ফাইলটি বাছুন।</string>
     <string name="bridge_missing">কম্পিউটারে Sarvam কী দিয়ে পরিষেবা আবার চালু করুন।</string>
     <string name="bridge_old">কম্পিউটারে নতুন Saath সার্ভার চালু করুন।</string>
-    <string name="bridge_expired">সংযোগ শেষ। Android ভয়েস চালু আছে। নতুন কোড দিয়ে আবার যুক্ত করুন।</string>
-    <string name="accessibility_optional">ঐচ্ছিক। WhatsApp-এর কোন পর্দা খুলেছে Saath তা দেখতে পারে। ব্যক্তি বেছে নিয়ে আপনি নিজেই কল করবেন।</string>
-    <string name="accessibility_disclosure">আপনার সম্মতির পরে কোন পর্দা খুলেছে বুঝতে Saath WhatsApp-এর বোতাম ও লেখা পড়তে পারে। এতে নাম থাকতে পারে। পর্দার তথ্য ফোনেই থাকে। Saath কিছু লিখবে না, কাউকে বাছবে না বা কল করবে না। অনুমতি ছাড়াও অ্যাপ চলে। Android সেটিংস থেকে এটি বন্ধ করতে পারেন।</string>
+    <string name="bridge_expired">সংযোগ শেষ। নতুন কোড দিয়ে আবার যুক্ত করুন অথবা Android-এর স্পিচ পরিষেবা বেছে নিন।</string>
+    <string name="accessibility_optional">ঐচ্ছিক। আপনার সম্মতির পরে Saath WhatsApp-এর পর্দা দেখতে পারে। পরিচয় মিলিয়ে আপনি নিজে কল করবেন।</string>
+    <string name="accessibility_disclosure">আপনার সম্মতির পরে পর্দা চিনতে Saath WhatsApp-এর বোতাম, নাম ও নম্বর পড়তে পারে। পর্দার তথ্য ফোনেই থাকে। Saath কোনো বোতাম চাপে না বা কিছু লেখে না। যাচাই করা নম্বরের চ্যাট এই অনুমতি ছাড়াও খোলা যায়। Android সেটিংসে এই অনুমতি বন্ধ করতে পারেন।</string>
     <string name="accessibility_continue">আমি রাজি, সেটিংস খুলুন</string>
+    <string name="speech_paused">Sarvam বন্ধ আছে</string>
+    <string name="use_android">Android-এর স্পিচ পরিষেবা বেছে নিন</string>
 </resources>

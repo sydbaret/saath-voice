@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.*
@@ -19,10 +20,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.saath.voice.R
+import `in`.saath.voice.domain.interaction.canInteract
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class ContactSetupActivity : AppCompatActivity() {
@@ -51,6 +54,25 @@ class ContactSetupActivity : AppCompatActivity() {
                     }
                 }
                 ContactForm(state = editing, change = model::change)
+                editing.numberToReview?.let { number ->
+                    val remove = editing.draft.whatsAppNumber.isEmpty()
+                    val message = if (remove) R.string.whatsapp_number_remove else R.string.whatsapp_number_confirm
+                    AlertDialog(
+                        onDismissRequest = { model.reviewNumber(editing, false) },
+                        title = { Text(stringResource(R.string.whatsapp_number_review)) },
+                        text = { Text(stringResource(message, editing.draft.exactName.trim(), number)) },
+                        confirmButton = {
+                            Button(onClick = { model.reviewNumber(editing, true) }) {
+                                Text(stringResource(if (remove) R.string.whatsapp_number_unlink else R.string.whatsapp_number_save))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { model.reviewNumber(editing, false) }) {
+                                Text(stringResource(R.string.btn_cancel))
+                            }
+                        }
+                    )
+                }
                 if (editing.repairSource != null) {
                     NicknameForm(state = editing, change = model::change, add = model::addNickname,
                         speak = null, cancel = model::cancelSpeech)
@@ -66,8 +88,10 @@ class TeachAnotherNameActivity : AppCompatActivity() {
     }
 
     private val model: ContactEditorViewModel by viewModel()
+    private var resumed = false
+    private var permission: Boolean? = null
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        model.permissionResult(it)
+        if (resumed) model.permissionResult(it && canInteract()) else permission = it
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,8 +109,9 @@ class TeachAnotherNameActivity : AppCompatActivity() {
                 NicknameForm(
                     state = editing, change = model::change, add = model::addNickname,
                     speak = {
-                        model.requestSpeech(test = it)
-                        microphone.launch(Manifest.permission.RECORD_AUDIO)
+                        if (resumed && canInteract() && model.requestSpeech(test = it)) {
+                            microphone.launch(Manifest.permission.RECORD_AUDIO)
+                        }
                     },
                     cancel = model::cancelSpeech
                 )
@@ -94,10 +119,22 @@ class TeachAnotherNameActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        resumed = true
+        permission?.let { model.permissionResult(it && canInteract()) }
+        permission = null
+    }
+
+    override fun onPause() {
+        resumed = false
+        if ((model.state.value as? EditorState.Editing)?.recording == true) model.cancelSpeech()
+        super.onPause()
+    }
+
     override fun onStop() {
-        if (!isChangingConfigurations && (model.state.value as? EditorState.Editing)?.recording == true) {
-            model.cancelSpeech()
-        }
+        permission = null
+        model.foregroundLost()
         super.onStop()
     }
 }
@@ -166,7 +203,24 @@ private fun ContactForm(
         )
         OutlinedTextField(
             draft.languageVariations, { change(draft.copy(languageVariations = it)) }, Modifier.fillMaxWidth(),
-            singleLine = true, enabled = !state.saving, label = { Text(stringResource(R.string.hint_language_variations)) }
+            singleLine = true, enabled = !state.saving, label = { Text(stringResource(R.string.hint_language_variations)) },
+            supportingText = { Text(stringResource(R.string.pronunciation_help)) }
+        )
+        draft.reviewVariations?.let { reviewed ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                value = reviewed, enabled = !state.saving, role = Role.Checkbox,
+                onValueChange = { change(draft.copy(reviewVariations = it)) }
+            ), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(reviewed, onCheckedChange = null)
+                Text(stringResource(R.string.review_pronunciations))
+            }
+        }
+        OutlinedTextField(
+            draft.whatsAppNumber, { change(draft.copy(whatsAppNumber = it)) }, Modifier.fillMaxWidth(),
+            singleLine = true, enabled = !state.saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            isError = state.error == R.string.whatsapp_number_invalid || state.error == R.string.whatsapp_number_taken,
+            label = { Text(stringResource(R.string.whatsapp_number_label)) },
+            supportingText = { Text(stringResource(R.string.whatsapp_number_help)) }
         )
     }
 }

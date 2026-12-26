@@ -101,7 +101,12 @@ private fun LanguageScreen(
 }
 
 internal val BackendState.providerName: Int
-    get() = if (provider == "saaras") R.string.voice_provider_sarvam else R.string.voice_provider_android
+    get() = when {
+        connecting -> R.string.connecting
+        !speechReady -> R.string.speech_paused
+        connected -> R.string.voice_provider_sarvam
+        else -> R.string.voice_provider_android
+    }
 
 internal class SettingsViewModel(private val backend: BackendConnectionManager) : ViewModel() {
     val state = backend.state
@@ -169,9 +174,14 @@ private fun SettingsScreen(
             }), color = MaterialTheme.colorScheme.error)
         }
         if (state.connected || state.connecting) {
-            Text(stringResource(if (state.connecting) R.string.connecting else R.string.voice_connected))
+            if (state.connected) Text(stringResource(R.string.voice_connected))
             Button(onClick = disconnect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.btn_disconnect)) }
         } else {
+            if (!state.speechReady) {
+                OutlinedButton(onClick = disconnect, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.use_android))
+                }
+            }
             PairingForm(remembered = state.paired, connect = connect)
         }
         if (state.paired) TextButton(onClick = unpair) { Text(stringResource(R.string.btn_unpair)) }

@@ -11,7 +11,7 @@
     <string name="speech_bad_response">The speech service returned an unreadable response. Check the bridge version.</string>
     <string name="speech_network">The speech service could not be reached. Check the connection before trying again.</string>
     <string name="speech_playback">The spoken prompt could not be played. Check your audio settings.</string>
-    <string name="speech_disconnected">The speech connection ended. Check Settings before trying again.</string>
+    <string name="speech_disconnected">The speech connection ended. Reconnect or choose Android speech in Settings.</string>
     <string name="speech_busy">The microphone is busy. Close other recording apps and try again.</string>
     <string name="speech_uncertain">The answers were unclear. Please repeat your answer or use the buttons.</string>
 </resources>

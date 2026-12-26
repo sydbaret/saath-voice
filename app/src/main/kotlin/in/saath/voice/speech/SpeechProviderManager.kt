@@ -6,9 +6,18 @@ import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.config.SpeechConfiguration
 import `in`.saath.voice.language.LanguageManager
 import java.util.function.BooleanSupplier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** Read current settings at each request, including after returning from Settings. */
 object SpeechProviderManager {
+    // Both Android recognition and the bridge recorder are acquired and released on main.
+    // Teaching a nickname also uses this gate.
+    private var microphone: SpeechRecognizer? = null
+
     fun recognition(
         context: Context,
         languages: LanguageManager,
@@ -16,10 +25,12 @@ object SpeechProviderManager {
         config: SpeechConfiguration
     ): SpeechRecognizer = object : SpeechRecognizer {
         private var active: SpeechRecognizer? = null
+        private var monitor: Job? = null
         private var languageOverride: String? = null
         override fun getProviderName() = backend.state.value.provider
-        override fun isAvailable() = backend.state.value.connected ||
-            android.speech.SpeechRecognizer.isRecognitionAvailable(context)
+        override fun isAvailable() = backend.state.value.let {
+            it.speechReady && (it.connected || android.speech.SpeechRecognizer.isRecognitionAvailable(context))
+        }
 
         override fun configure(config: SpeechConfiguration) {
             setLanguage(config.languageCode)
@@ -30,20 +41,54 @@ object SpeechProviderManager {
         }
 
         override fun startListening(listener: SpeechResultListener) {
-            stop()
+            if (microphone != null) return listener.onFailure(SpeechFailure.BUSY)
             val state = backend.state.value
+            if (!state.speechReady) return listener.onFailure(SpeechFailure.DISCONNECTED)
             val selected = selectRecognitionProvider(
                 context, languages, config, backend.client, null, state.provider,
                 sessionGuard(backend, state.generation)
             )
             languageOverride?.let(selected::setLanguage)
             active = selected
-            selected.startListening(listener)
+            microphone = selected
+            monitor = CoroutineScope(Dispatchers.Main.immediate).launch {
+                backend.state.first { it != state }
+                if (active === selected) {
+                    stop()
+                    listener.onFailure(SpeechFailure.DISCONNECTED)
+                }
+            }
+            try {
+                selected.startListening(object : SpeechResultListener {
+                    override fun onReadyForSpeech() = listener.onReadyForSpeech()
+                    override fun onSpeechStarted() = listener.onSpeechStarted()
+                    override fun onTranscribing() = listener.onTranscribing()
+                    override fun onResult(result: String) = finish { listener.onResult(result) }
+                    override fun onError(error: String) = finish { listener.onError(error) }
+                    override fun onFailure(failure: SpeechFailure) = finish { listener.onFailure(failure) }
+
+                    private fun finish(deliver: () -> Unit) {
+                        if (active !== selected) return
+                        stop()
+                        if (backend.state.value == state) deliver()
+                        else listener.onFailure(SpeechFailure.DISCONNECTED)
+                    }
+                })
+            } catch (_: RuntimeException) {
+                if (active === selected) {
+                    stop()
+                    listener.onFailure(SpeechFailure.UNAVAILABLE)
+                }
+            }
         }
 
         override fun stop() {
-            active?.stop()
+            val previous = active ?: return
             active = null
+            monitor?.cancel()
+            monitor = null
+            if (microphone === previous) microphone = null
+            previous.stop()
         }
     }
 
@@ -73,15 +118,16 @@ object SpeechProviderManager {
     ): SpeechSynthesisProvider = object : SpeechSynthesisProvider {
         private var active: SpeechSynthesisProvider? = null
 
-        override fun getProviderName() = if (backend.state.value.connected) "bulbul" else "android"
+        override fun getProviderName() = if (backend.state.value.provider == "saaras") "bulbul" else "android"
         // Keep the prompt's session until playback finishes. A disconnect must not start a
         // new answer on a different recognition service without the user's knowledge.
-        override fun isAvailable() = active?.isAvailable ?: true
+        override fun isAvailable() = backend.state.value.speechReady && active?.isAvailable != false
 
         override fun synthesize(text: String, listener: SpeechResultListener) {
             stop()
-            syncLanguage(languages, config)
             val state = backend.state.value
+            if (!state.speechReady) return listener.onFailure(SpeechFailure.DISCONNECTED)
+            syncLanguage(languages, config)
             val selected = if (state.connected) {
                 val current = sessionGuard(backend, state.generation)
                 BulbulSpeechSynthesizer(

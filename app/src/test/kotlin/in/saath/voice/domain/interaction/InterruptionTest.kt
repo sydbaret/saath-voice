@@ -1,0 +1,230 @@
+package `in`.saath.voice.domain.interaction
+
+import android.Manifest
+import android.app.Application
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import `in`.saath.voice.accessibility.WhatsAppNavigation
+import `in`.saath.voice.backend.BackendConnectionManager
+import `in`.saath.voice.backend.BackendState
+import `in`.saath.voice.config.SpeechConfiguration
+import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.domain.ContactRepository
+import `in`.saath.voice.domain.command.CommandParser
+import `in`.saath.voice.language.LanguageManager
+import `in`.saath.voice.speech.SpeechFailure
+import `in`.saath.voice.speech.SpeechRecognizer
+import `in`.saath.voice.speech.SpeechResultListener
+import `in`.saath.voice.speech.SpeechSynthesisProvider
+import `in`.saath.voice.ui.HomeViewModel
+import `in`.saath.voice.ui.VoicePanel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.Mockito.*
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
+
+/** The production manager, ViewModel and navigation adapter. Only capture, sound and intent delivery are fakes. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class InterruptionTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val main = shadowOf(Looper.getMainLooper())
+    private val config = SpeechConfiguration(app)
+    private val contacts = mock(ContactRepository::class.java)
+    private val person = Contact("Alpha", whatsAppNumber = "+12025550123")
+    private val people = MutableStateFlow(listOf(person))
+    private val backend = mock(BackendConnectionManager::class.java)
+    private val provider = MutableStateFlow(BackendState(connected = true, provider = "saaras", generation = 7))
+    private val recognition = mock(SpeechRecognizer::class.java)
+    private val synthesis = mock(SpeechSynthesisProvider::class.java)
+    private val listeners = mutableListOf<SpeechResultListener>()
+    private val prompts = mutableListOf<SpeechResultListener>()
+    private val playback = mutableListOf<(Boolean) -> Unit>()
+    private val launches = mutableListOf<Intent>()
+    private var elapsed = 0L
+    private val clock = ElapsedClock { elapsed }
+    private var beforeIntent = {}
+    private val launcher = object : ContextWrapper(app) {
+        override fun startActivity(intent: Intent) { launches.add(intent) }
+        override fun getSystemService(name: String): Any? {
+            if (name == Context.POWER_SERVICE) beforeIntent()
+            return super.getSystemService(name)
+        }
+    }
+    private val owner = VoiceOwner()
+    private val navigation = WhatsAppNavigation(config, launcher, clock)
+    private var releases = 0
+    private val discarded = mutableListOf<String>()
+    private val audio = object : PromptAudio {
+        override fun play(path: String, completed: (Boolean) -> Unit) { playback.add(completed) }
+        override fun stop() = Unit
+        override fun discard(path: String) { discarded.add(path) }
+        override fun release() { releases++ }
+    }
+
+    private fun panel(): HomeViewModel {
+        val manager = VoiceInteractionManager(app, recognition, CommandParser(contacts, config),
+            navigation, synthesis, config, audio, clock, Dispatchers.Unconfined, backend, owner)
+        return HomeViewModel(LanguageManager(app, config), contacts, backend, manager)
+    }
+    private lateinit var home: HomeViewModel
+
+    @Before fun setup() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        `when`(contacts.contacts).thenReturn(people)
+        `when`(contacts.loadAll()).thenAnswer { people.value }
+        `when`(backend.state).thenReturn(provider)
+        `when`(recognition.providerName).thenReturn("saaras")
+        `when`(synthesis.isAvailable).thenReturn(true)
+        doAnswer {
+            listeners.add(it.getArgument(0))
+            listeners.last().onReadyForSpeech()
+            null
+        }.`when`(recognition).startListening(any())
+        doAnswer { prompts.add(it.getArgument(1)); null }.`when`(synthesis).synthesize(anyString(), any())
+        home = panel()
+    }
+
+    private fun say(text: String) {
+        listeners.last().onSpeechStarted()
+        listeners.last().onResult(text)
+        main.idle()
+    }
+
+    private fun read() {
+        prompts.last().onResult("owned.wav")
+        main.idle()
+        playback.last()(true)
+        main.idle()
+    }
+
+    @Test fun interruptionsAndQueuedCallbacksFromEveryPhaseLeaveNoAuthority() {
+        repeat(3) {
+            for (stage in 0..7) {
+                home.start(true)
+                home.start(true)
+                when (stage) {
+                    0 -> Unit
+                    1 -> listeners.last().onTranscribing()
+                    2 -> listeners.last().onResult("video call Alpha")
+                    3 -> say("call Alpha")
+                    4 -> say("video call Alpha")
+                    5 -> { say("video call Alpha"); prompts.last().onResult("late.wav") }
+                    6 -> { say("video call Alpha"); prompts.last().onResult("playing.wav"); main.idle() }
+                    7 -> { say("video call Alpha"); read(); listeners.last().onResult("yes") }
+                }
+                home.foregroundLost()
+                home.confirm()
+                listeners.last().onResult("yes")
+                playback.lastOrNull()?.invoke(true)
+                main.idleFor(121, TimeUnit.SECONDS)
+                assertNull(home.state.value.voice)
+                assertTrue(launches.isEmpty())
+            }
+        }
+        assertEquals(24, releases)
+        assertEquals(3, discarded.count { it == "late.wav" })
+        assertEquals(27, listeners.size)
+    }
+
+    @Test fun providerLossDuringUploadPlaybackOrApprovalCannotSwitchOrReplay() {
+        for (stage in 0..3) {
+            provider.value = BackendState(connected = true, provider = "saaras", generation = 10L + stage)
+            home.start(true)
+            if (stage == 0) listeners.last().onTranscribing() else say("video call Alpha")
+            if (stage == 2) { prompts.last().onResult("playing.wav"); main.idle() }
+            if (stage == 3) { read(); listeners.last().onResult("yes") }
+            provider.value = BackendState(provider = "saaras", generation = 100L + stage)
+            val count = listeners.size
+            playback.lastOrNull()?.invoke(true)
+            listeners.last().onResult("yes")
+            main.idle()
+            home.confirm()
+            assertTrue(home.state.value.voice is VoicePanel.Error)
+            home.start(true)
+            assertEquals(count, listeners.size)
+            assertTrue(launches.isEmpty())
+        }
+    }
+
+    @Test fun expiryDeletionSameIdReassignmentAndLockAreCheckedAtDispatch() {
+        for (stage in 0..4) {
+            people.value = listOf(person)
+            home.start(true)
+            say("video call Alpha")
+            read()
+            val guard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+            when (stage) {
+                0 -> people.value = emptyList()
+                1 -> people.value = listOf(person.copy(whatsAppNumber = "+12025550124"))
+                2 -> guard.setIsDeviceLocked(true)
+                3 -> beforeIntent = { people.value = listOf(person.copy(exactName = "Changed")) }
+                4 -> beforeIntent = { elapsed += config.confirmationTimeoutMs }
+            }
+            say("yes")
+            home.confirm()
+            guard.setIsDeviceLocked(false)
+            beforeIntent = {}
+            assertTrue("Unsafe dispatch at stage $stage", launches.isEmpty())
+        }
+    }
+
+    @Test fun queuedChangeOrCancellationWinsOverTheOldTouchAndDuplicateResults() {
+        home.start(true)
+        say("video call Alpha")
+        read()
+        listeners.last().onResult("voice")
+        home.confirm()
+        main.idle()
+        assertTrue(launches.isEmpty())
+        read()
+        listeners.last().onResult("cancel")
+        listeners.last().onResult("yes")
+        home.confirm()
+        main.idle()
+        assertTrue(launches.isEmpty())
+        assertNull(home.state.value.voice)
+    }
+
+    @Test fun competingPanelAndFailedNetworkNeverRepeatAnUploadOrStartAnotherProvider() {
+        home.start(true)
+        say("video call Alpha")
+        val another = panel()
+        another.start(true)
+        assertTrue(another.state.value.voice is VoicePanel.Error)
+        assertEquals(1, listeners.size)
+        prompts.single().onFailure(SpeechFailure.NETWORK)
+        prompts.single().onResult("late.wav")
+        main.idle()
+        assertNotNull((home.state.value.voice as VoicePanel.Confirm).tapReason)
+        home.dismiss()
+        assertTrue(launches.isEmpty())
+        assertEquals(1, listeners.size)
+        assertEquals(1, prompts.size)
+        another.start(true)
+        say("call Alpha")
+        read()
+        say("video")
+        read()
+        val yes = listeners.last()
+        yes.onSpeechStarted()
+        yes.onResult("yes")
+        yes.onResult("yes")
+        main.idle()
+        another.confirm()
+        assertEquals("https://wa.me/12025550123", launches.single().dataString)
+        assertEquals("com.whatsapp", launches.single().`package`)
+        assertTrue(another.state.value.voice is VoicePanel.Success)
+    }
+}

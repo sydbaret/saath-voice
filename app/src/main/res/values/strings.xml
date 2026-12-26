@@ -22,10 +22,13 @@
     <string name="hint_hindi_pron">Hindi pronunciation</string>
     <string name="hint_bengali_pron">Bengali pronunciation</string>
     <string name="hint_language_variations">Other pronunciations</string>
+    <string name="pronunciation_help">Separate pronunciations with commas. Saving teaches these names to Saath.</string>
+    <string name="review_pronunciations">I checked the older entries. Use all these pronunciations for this person.</string>
+    <string name="review_required">Review the older pronunciations or remove them before saving the new list.</string>
     <string name="err_exact_name_required">Enter a WhatsApp name.</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_yes">Yes</string>
-    <string name="accessibility_service_description">Optional. Saath can check which WhatsApp screen opened. You choose the person and place the call yourself.</string>
+    <string name="accessibility_service_description">Optional. Saath can check the WhatsApp screen after you confirm. You verify the person and start any call.</string>
     <string name="widget_description">One-tap voice access from the home screen</string>
     <string name="widget_label">Speak</string>
     <string name="widget_permission_missing">Allow microphone access to use your voice.</string>
@@ -39,8 +42,8 @@
     <string name="voice_provider_sarvam">Sarvam AI</string>
     <string name="voice_explanation">To use Sarvam, connect your phone to a computer running the Saath bridge. The bridge sends voice clips and spoken prompts, including names, to Sarvam for processing.</string>
     <string name="btn_settings">Settings</string>
-    <string name="btn_disconnect">Disconnect</string>
-    <string name="btn_unpair">Forget this computer</string>
+    <string name="btn_disconnect">Disconnect and use Android speech</string>
+    <string name="btn_unpair">Forget this computer and use Android speech</string>
     <string name="voice_connected">Connected</string>
     <string name="str_confirmation_timeout">Confirmation response timed out.</string>
     <string name="str_confirmation_retry">Please say yes or no.</string>

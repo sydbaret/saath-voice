@@ -2,7 +2,6 @@ package `in`.saath.voice.domain.command
 
 import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.ContactRepository
-import java.text.Normalizer
 
 /** Match complete words so that "no" in "Nora" and "son" in "Jackson" are names. */
 class CommandParser(
@@ -15,8 +14,7 @@ class CommandParser(
         val platform: String,
         val relations: Set<String>,
         val groups: List<Pair<Set<String>, CommandType?>>,
-        val negatives: Set<String>,
-        val stopWords: Set<String>
+        val negatives: Set<String>
     ) {
         val phrases by lazy {
             groups.flatMap { (keywords, type) ->
@@ -25,6 +23,16 @@ class CommandParser(
         }
         val negations by lazy {
             negatives.map { tokenize(VoiceVocabulary.normalize(it)) }.filter { it.isNotEmpty() }
+        }
+        private val compoundRelations by lazy {
+            relations.filter { ' ' in it }.map { it.split(' ') }.sortedByDescending { it.size }
+        }
+
+        fun relationshipAt(words: List<String>, index: Int): String? {
+            val compound = compoundRelations.firstOrNull { words.matchesAt(index, it) }
+            if (compound != null) return compound.joinToString(" ")
+            val word = words[index]
+            return word.takeIf { VoiceVocabulary.relationshipBase(it, relations) != null }
         }
     }
 
@@ -44,8 +52,7 @@ class CommandParser(
                     findKeywords to CommandType.FIND,
                     openChatKeywords to CommandType.OPEN_CHAT,
                     stopWords to null
-                ), negationKeywords + (VoiceVocabulary.negative - cancelKeywords),
-                stopWords
+                ), negationKeywords + (VoiceVocabulary.negative - cancelKeywords)
             )
         }
         return cached?.takeIf { it == latest } ?: latest.also { cached = it }
@@ -57,13 +64,14 @@ class CommandParser(
     fun resolveAlias(alias: String, contacts: List<Contact>): ResolutionResult =
         resolver.resolve(parse(alias, recipientOnly = true), contacts)
 
-    internal fun recipient(raw: String) = parse(raw, recipientOnly = true)
+    // A bare name is a field in a conversation, never an executable command.
+    internal fun parseTurn(raw: String) = parse(raw, recipientOnly = false, keepRecipient = true)
     internal fun snapshot() = repository.loadAll()
 
     internal fun resolve(command: InterpretedCommand, contacts: List<Contact>, checkActive: () -> Unit) =
         resolver.resolve(command, contacts, checkActive)
 
-    private fun parse(text: String, recipientOnly: Boolean): InterpretedCommand {
+    private fun parse(text: String, recipientOnly: Boolean, keepRecipient: Boolean = false): InterpretedCommand {
         val lexicon = terms()
         val words = tokenize(text)
         val lower = words.map(VoiceVocabulary::normalize)
@@ -92,13 +100,17 @@ class CommandParser(
                     index += phrase.words.size
                 }
                 else -> {
-                    if (word in lexicon.stopWords) {
-                        index++
-                    } else if (word in lexicon.relations || word.removeSuffix("কে") in lexicon.relations) {
+                    val term = lexicon.relationshipAt(lower, index)
+                    if (term != null) {
                         if (relationship != null) conflict = true
-                        relationship = word
-                    } else if (word != lexicon.platform) names.add(words[index])
-                    index++
+                        relationship = term
+                        index += 1 + term.count { it == ' ' }
+                        // Speech engines also separate Bengali case markers with a space or hyphen.
+                        if (lower.getOrNull(index) in VoiceVocabulary.caseMarkers) index++
+                    } else {
+                        if (word != lexicon.platform) names.add(words[index])
+                        index++
+                    }
                 }
             }
         }
@@ -106,9 +118,11 @@ class CommandParser(
             CommandType.CANCEL in actions -> CommandType.CANCEL
             recipientOnly -> if (actions.isEmpty()) CommandType.CALL else CommandType.UNKNOWN
             actions == setOf(CommandType.FIND, CommandType.OPEN_CHAT) -> CommandType.FIND
+            actions == setOf(CommandType.CALL, CommandType.VOICE_CALL) -> CommandType.VOICE_CALL
+            actions == setOf(CommandType.CALL, CommandType.VIDEO_CALL) -> CommandType.VIDEO_CALL
             else -> actions.singleOrNull() ?: CommandType.UNKNOWN
         }
-        val actionable = action != CommandType.UNKNOWN && action != CommandType.CANCEL
+        val actionable = (keepRecipient && actions.isEmpty()) || (action != CommandType.UNKNOWN && action != CommandType.CANCEL)
         return InterpretedCommand(
             action, names.joinToString(" ").takeIf { actionable && it.isNotBlank() && !conflict && !connector },
             relationship.takeIf { actionable && !conflict && !connector }, negated || action == CommandType.CANCEL,
@@ -118,9 +132,6 @@ class CommandParser(
 
     fun resolve(command: InterpretedCommand) = resolver.resolve(command, repository)
     fun resolve(rawInput: String) = resolve(parse(rawInput))
-
-    private fun List<String>.matchesAt(start: Int, phrase: List<String>) =
-        start + phrase.size <= size && phrase.indices.all { this[start + it] == phrase[it] }
 
     private fun languageOf(input: String) = when {
         input.any { it in '\u0900'..'\u097f' } -> "hi"
@@ -133,7 +144,9 @@ class CommandParser(
 
     private companion object {
         val WORD = Regex("""[\p{L}\p{M}\p{N}]+(?:'[\p{L}\p{M}]+)*""")
-        fun tokenize(input: String) = WORD.findAll(Normalizer.normalize(input.replace('’', '\''), Normalizer.Form.NFC))
+        fun List<String>.matchesAt(start: Int, phrase: List<String>) =
+            start + phrase.size <= size && phrase.indices.all { this[start + it] == phrase[it] }
+        fun tokenize(input: String) = WORD.findAll(Contact.canonicalText(input))
             .map { it.value }.toList()
     }
 }

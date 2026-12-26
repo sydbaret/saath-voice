@@ -22,10 +22,13 @@
     <string name="hint_hindi_pron">হিন্দিতে উচ্চারণ</string>
     <string name="hint_bengali_pron">বাংলায় উচ্চারণ</string>
     <string name="hint_language_variations">অন্য উচ্চারণ</string>
+    <string name="pronunciation_help">প্রতিটি উচ্চারণের মাঝে কমা দিন। সেভ করলে সাথী এই নামগুলো শিখবে।</string>
+    <string name="review_pronunciations">পুরোনো তথ্য যাচাই করেছি। এই ব্যক্তির জন্য সবকটি উচ্চারণ ব্যবহার করুন।</string>
+    <string name="review_required">নতুন তালিকা সেভ করার আগে পুরোনো উচ্চারণগুলো যাচাই করুন বা সরিয়ে দিন।</string>
     <string name="err_exact_name_required">WhatsApp-এ যে নাম দেখায় তা লিখুন।</string>
     <string name="btn_cancel">বাতিল</string>
     <string name="btn_yes">হ্যাঁ</string>
-    <string name="accessibility_service_description">ঐচ্ছিক। WhatsApp-এর কোন পর্দা খুলেছে Saath তা দেখতে পারে। ব্যক্তি বেছে নিয়ে আপনি নিজেই কল করবেন।</string>
+    <string name="accessibility_service_description">ঐচ্ছিক। আপনার সম্মতির পরে Saath WhatsApp-এর পর্দা দেখতে পারে। পরিচয় মিলিয়ে আপনি নিজে কল করবেন।</string>
     <string name="widget_description">হোম স্ক্রিন থেকে এক ট্যাপে বলুন</string>
     <string name="widget_label">বলুন</string>
     <string name="widget_permission_missing">কথা বলতে মাইক্রোফোন ব্যবহারের অনুমতি দিন।</string>
@@ -39,8 +42,8 @@
     <string name="voice_provider_sarvam">Sarvam AI</string>
     <string name="voice_explanation">Sarvam ব্যবহার করতে ফোনটি Saath ব্রিজ চালু থাকা কম্পিউটারে যুক্ত করুন। ব্রিজ আপনার কথার অডিও আর নামসহ পড়ে শোনানোর বার্তা Sarvam-এ পাঠায়।</string>
     <string name="btn_settings">সেটিংস</string>
-    <string name="btn_disconnect">সংযোগ বন্ধ করুন</string>
-    <string name="btn_unpair">এই কম্পিউটারের লিঙ্ক মুছুন</string>
+    <string name="btn_disconnect">সংযোগ বন্ধ করে Android-এর স্পিচ পরিষেবা বেছে নিন</string>
+    <string name="btn_unpair">কম্পিউটারের লিঙ্ক মুছে Android-এর স্পিচ পরিষেবা বেছে নিন</string>
     <string name="voice_connected">সংযোগ চালু আছে</string>
     <string name="str_confirmation_timeout">নিশ্চিত করার সময় শেষ হয়েছে।</string>
     <string name="str_confirmation_retry">অনুগ্রহ করে হ্যাঁ বা না বলুন।</string>

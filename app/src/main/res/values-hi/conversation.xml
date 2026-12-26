@@ -1,0 +1,9 @@
+<resources>
+    <string name="call_type_question">%1$s के लिए वॉइस कॉल या वीडियो कॉल?</string>
+    <string name="choose_voice">वॉइस कॉल</string>
+    <string name="choose_video">वीडियो कॉल</string>
+    <string name="choose_chat">चैट खोलें</string>
+    <string name="choose_find">खोजें</string>
+    <string name="change_person">व्यक्ति बदलें</string>
+    <string name="revise_request">दूसरा नाम या काम बोलें, या नीचे चुनें।</string>
+</resources>

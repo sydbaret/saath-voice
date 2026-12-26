@@ -11,7 +11,7 @@
     <string name="speech_bad_response">स्पीच सेवा का जवाब समझ नहीं आया। ब्रिज का संस्करण जाँचें।</string>
     <string name="speech_network">स्पीच सेवा से संपर्क नहीं हो पाया। कनेक्शन जाँचकर फिर कोशिश करें।</string>
     <string name="speech_playback">सवाल सुनाया नहीं जा सका। ऑडियो सेटिंग जाँचें।</string>
-    <string name="speech_disconnected">स्पीच कनेक्शन टूट गया। फिर कोशिश करने से पहले सेटिंग जाँचें।</string>
+    <string name="speech_disconnected">स्पीच कनेक्शन टूट गया। सेटिंग में फिर जुड़ें या Android की वॉइस सेवा चुनें।</string>
     <string name="speech_busy">माइक्रोफ़ोन व्यस्त है। रिकॉर्डिंग वाले दूसरे ऐप बंद करके फिर कोशिश करें।</string>
     <string name="speech_uncertain">जवाब स्पष्ट नहीं था। फिर से जवाब दें या बटन इस्तेमाल करें।</string>
 </resources>

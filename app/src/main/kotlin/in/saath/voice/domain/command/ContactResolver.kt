@@ -30,21 +30,18 @@ class ContactResolver {
         if (command.conflictingRecipients || (name.isEmpty() && relation.isEmpty())) {
             return ResolutionResult(emptyList(), Resolution.CLARIFY)
         }
-        // Unknown free-text relationships are explicit aliases. Legacy languageVariations
-        // are preserved as opaque metadata, never treated as confirmed names.
+        // Unknown free-text relationships are explicit aliases.
         val allowPartial = command.action == CommandType.FIND && name.length >= 3
         val stem = name.removeSuffix("কে")
         var partial = false
         val matches = contacts.filter { person ->
             checkActive()
-            val byName = name.isEmpty() || (person.searchTerms - (if (person.languageVariations.isEmpty()) emptyList() else listOf(Contact.normalized(person.languageVariations)))).any {
+            val byName = name.isEmpty() || person.searchTerms.any {
                 val containsName = name.length >= 3 && it.contains(name)
                 if (containsName) partial = true
                 it == name || it == stem || (allowPartial && containsName)
-            } || name in person.relationTerms
-            val byRelation = relation.isEmpty() ||
-                person.relationTerms.any { VoiceVocabulary.relation(it) == relation } ||
-                (name.isEmpty() && person.searchTerms.any { VoiceVocabulary.relation(it) == relation })
+            } || name in person.relationTerms || stem in person.relationTerms
+            val byRelation = relation.isEmpty() || person.matchesRelationship(relation, includeNames = name.isEmpty())
             byName && byRelation
         }
         val outcome = when (matches.size) {
@@ -55,3 +52,7 @@ class ContactResolver {
         return ResolutionResult(matches, outcome)
     }
 }
+
+internal fun Contact.matchesRelationship(key: String, includeNames: Boolean) =
+    relationTerms.any { VoiceVocabulary.relation(it) == key } ||
+        (includeNames && searchTerms.any { VoiceVocabulary.relation(it) == key })

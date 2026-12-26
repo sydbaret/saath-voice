@@ -1,6 +1,7 @@
 package `in`.saath.voice.speech
 
 import android.content.Context
+import `in`.saath.voice.backend.validatePromptWav
 import java.io.File
 import java.util.function.BooleanSupplier
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +35,9 @@ class BulbulSpeechSynthesizer @JvmOverloads constructor(
                     if (!isAvailable()) throw SpeechException(SpeechFailure.DISCONNECTED)
                     val audio = runInterruptible { service.synthesize(text) }
                     ensureActive()
-                    if (audio == null || audio.size <= 44) throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+                    if (!isAvailable()) throw SpeechException(SpeechFailure.DISCONNECTED)
+                    if (audio == null) throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+                    validatePromptWav(audio, requireSignal = true)
                     SpeechAudio.create(app, "saath_bulbul_").also {
                         pending = it
                         it.writeBytes(audio)

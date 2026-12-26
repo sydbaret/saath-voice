@@ -61,7 +61,7 @@ class WhatsAppNavigationFSM @JvmOverloads constructor(
 
     fun start() {
         if (state != NavigationState.IDLE) return
-        if (targetName.isBlank() || action == CommandType.UNKNOWN || action == CommandType.CANCEL) {
+        if (targetName.isBlank() || action == CommandType.UNKNOWN || action == CommandType.CANCEL || action == CommandType.CALL) {
             return finish(NavigationResult.NO_MATCH)
         }
         state = NavigationState.OPENING_WHATSAPP
@@ -109,7 +109,7 @@ class WhatsAppNavigationFSM @JvmOverloads constructor(
         if (!isLive()) return
         when (action) {
             CommandType.OPEN_CHAT, CommandType.FIND -> finish(NavigationResult.CHAT_OPENED)
-            CommandType.CALL, CommandType.VOICE_CALL, CommandType.VIDEO_CALL -> {
+            CommandType.VOICE_CALL, CommandType.VIDEO_CALL -> {
                 // Recheck the live conversation inside requestCall immediately before the tap.
                 if (navigator.requestCall(targetName, action == CommandType.VIDEO_CALL)) {
                     finish(NavigationResult.CALL_REQUESTED)

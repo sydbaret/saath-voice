@@ -187,7 +187,7 @@ public class WhatsAppNavigationFSMTest {
     @Test
     public void noOutOfOrderEventsOrOtherApps() {
         FakeNavigator navigator = new FakeNavigator();
-        WhatsAppNavigationFSM fsm = request(navigator, new Contact("Rishu", "", "", ""), CommandType.CALL);
+        WhatsAppNavigationFSM fsm = request(navigator, new Contact("Rishu", "", "", ""), CommandType.VOICE_CALL);
         fsm.start();
         fsm.onChatOpened();
         assertFalse(navigator.verified);
@@ -205,7 +205,7 @@ public class WhatsAppNavigationFSMTest {
     public void unverifiedSameNameAndEmptySearchStopBeforeOpeningAChat() {
         FakeNavigator navigator = new FakeNavigator();
         for (boolean empty : List.of(false, true)) {
-            WhatsAppNavigationFSM fsm = request(navigator, new Contact("Maya"), CommandType.CALL);
+            WhatsAppNavigationFSM fsm = request(navigator, new Contact("Maya"), CommandType.VOICE_CALL);
             fsm.start();
             fsm.onWhatsAppLoaded();
             fsm.onSearchControlFound();
@@ -224,7 +224,7 @@ public class WhatsAppNavigationFSMTest {
         long[] time = {0};
         FakeNavigator navigator = new FakeNavigator();
         for (boolean expireBeforeTyping : List.of(true, false)) {
-            WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, "Maya", CommandType.CALL,
+            WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, "Maya", CommandType.VOICE_CALL,
                 new Handler(Looper.getMainLooper()), 500, () -> time[0], outcome -> {
                     finished.add(outcome);
                     return Unit.INSTANCE;

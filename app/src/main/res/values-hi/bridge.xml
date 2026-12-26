@@ -7,8 +7,10 @@
     <string name="bridge_certificate_error">अपने कंप्यूटर की सबसे नई Saath-bridge.txt फ़ाइल चुनें।</string>
     <string name="bridge_missing">कंप्यूटर पर Sarvam कुंजी डालें और सेवा फिर शुरू करें।</string>
     <string name="bridge_old">कंप्यूटर पर Saath का नया सर्वर चलाएँ।</string>
-    <string name="bridge_expired">कनेक्शन समाप्त हुआ। Android की वॉइस सेवा चालू है। नए कोड से फिर जोड़ें।</string>
-    <string name="accessibility_optional">वैकल्पिक। Saath देख सकता है कि WhatsApp की कौन सी स्क्रीन खुली है। व्यक्ति आप चुनेंगे और कॉल खुद करेंगे।</string>
-    <string name="accessibility_disclosure">आपकी पुष्टि के बाद Saath खुली स्क्रीन पहचानने के लिए WhatsApp के बटन और लिखे हुए नाम पढ़ सकता है। स्क्रीन की जानकारी फ़ोन पर ही रहती है। Saath कुछ लिखेगा नहीं, किसी को चुनेगा नहीं और कॉल नहीं करेगा। इसके बिना भी ऐप चलेगा। आप Android सेटिंग में यह अनुमति हटा सकते हैं।</string>
+    <string name="bridge_expired">कनेक्शन समाप्त हुआ। नए कोड से फिर जोड़ें या Android की वॉइस सेवा चुनें।</string>
+    <string name="accessibility_optional">वैकल्पिक। आपकी पुष्टि के बाद Saath WhatsApp की स्क्रीन जाँच सकता है। व्यक्ति की जाँच और कॉल आप खुद करेंगे।</string>
+    <string name="accessibility_disclosure">आपकी पुष्टि के बाद स्क्रीन पहचानने के लिए Saath WhatsApp के बटन, नाम और नंबर पढ़ सकता है। स्क्रीन की जानकारी फ़ोन पर रहती है। Saath बटन नहीं दबाता और कुछ नहीं लिखता। जाँचे गए नंबर की चैट इस अनुमति के बिना भी खुल सकती है। आप Android सेटिंग में अनुमति हटा सकते हैं।</string>
     <string name="accessibility_continue">सहमत हूँ, सेटिंग खोलें</string>
+    <string name="speech_paused">Sarvam रुका है</string>
+    <string name="use_android">Android की वॉइस सेवा चुनें</string>
 </resources>

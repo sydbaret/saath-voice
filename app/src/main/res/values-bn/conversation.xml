@@ -1,0 +1,9 @@
+<resources>
+    <string name="call_type_question">%1$s-কে ভয়েস কল না ভিডিও কল করতে চান?</string>
+    <string name="choose_voice">ভয়েস কল</string>
+    <string name="choose_video">ভিডিও কল</string>
+    <string name="choose_chat">চ্যাট খুলুন</string>
+    <string name="choose_find">খুঁজুন</string>
+    <string name="change_person">ব্যক্তি বদলান</string>
+    <string name="revise_request">অন্য নাম বা কাজ বলুন অথবা নিচে বেছে নিন।</string>
+</resources>

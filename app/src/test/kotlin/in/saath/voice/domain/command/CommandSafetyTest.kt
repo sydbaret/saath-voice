@@ -117,9 +117,6 @@ class CommandSafetyTest {
         val snapshot = listOf(nickname, parent, coach)
         Mockito.`when`(repository.loadAll()).thenReturn(snapshot)
         val r1 = parser.resolveAlias("মা", snapshot)
-        val s = "মা"
-        java.io.File("/tmp/debug3.txt").writeText("DEBUG raw hex: ${s.toByteArray().joinToString(",") { "%02x".format(it) }}\n")
-        java.io.File("/tmp/debug3.txt").appendText("DEBUG resolveAlias মা: matches=${r1.matches.map { it.exactName }}, needsUserSelection=${r1.needsUserSelection()}, outcome=${r1.outcome}\n")
         assertTrue(r1.needsUserSelection())
         assertTrue(parser.resolve("কল মা").needsUserSelection())
         assertTrue(parser.resolve("আমার মাকে কল করো").needsUserSelection())
@@ -127,6 +124,89 @@ class CommandSafetyTest {
         assertEquals(coach, parser.resolve("call TENNIS   coach").matches.single())
         assertEquals(coach, parser.resolveAlias("tennis coach", snapshot).matches.single())
         assertTrue(parser.resolve("call DoNotMatch").matches.isEmpty())
+    }
+
+    @Test fun approvedPronunciationCollisionsStayAmbiguousAcrossFields() {
+        val first = Contact("One", languageVariations = "Green, Blue", variationsApproved = true)
+        val second = Contact("Two", nicknamesList = listOf("green"))
+        val third = Contact("Three", languageVariations = "GREEN", variationsApproved = true)
+        val snapshot = listOf(first, second, third)
+        Mockito.`when`(repository.loadAll()).thenReturn(snapshot)
+        for (result in listOf(parser.resolveAlias("green", snapshot), parser.resolve("video call Green"))) {
+            assertEquals(Resolution.MULTIPLE, result.outcome)
+            assertEquals(snapshot, result.matches)
+        }
+        assertEquals(first, parser.resolve("call Blue").matches.single())
+        assertTrue(parser.resolve("call Blu").matches.isEmpty())
+    }
+
+    @Test fun fatherResolvesFromEveryScriptIncludingInflectionsAndMixedRequests() {
+        val requests = listOf("call my father", "मेरे पिताजी को कॉल करो", "আমার বাবাকে কল করো",
+            "বাবার চ্যাট খুলে দাও", "আমার বাবা-কে ভিডিও কল করো", "বাবা কে call karo",
+            "mere papa ko call karo", "पिता जी को कॉल करो", "call আমার আব্বা",
+            "আমার বা\u200Dবাকে call করো", "open my father's chat", "amar babake call karo")
+        for (stored in listOf("father", "পিতা", "বাবা", "পিতার", "पिता", "baap", "Dad")) {
+            val target = Contact("First", relationships = stored)
+            Mockito.`when`(repository.loadAll()).thenReturn(listOf(target, Contact("Other", relationships = "mother")))
+            for (request in requests) {
+                val result = parser.resolve(request)
+                assertEquals("$stored → $request", Resolution.UNIQUE, result.outcome)
+                assertEquals(target.id, result.matches.single().id)
+            }
+        }
+    }
+
+    @Test fun relatedSpellingsHaveOneMeaningAcrossTheDirectory() {
+        val groups = listOf(
+            "son,बेटे,ছেলের", "daughter,बेटी,মেয়ের", "mother,माँ,মায়ের,মায়ের", "father,पिता,বাবা,baap",
+            "brother,भाई,ভাইয়ের", "sister,बहन,বোনের", "wife,पत्नी,স্ত্রীর", "husband,पति,স্বামীর",
+            "friend,दोस्त,বন্ধুর", "student,विद्यार्थी,শিক্ষার্থীর", "दादा,ঠাকুরদা", "दादी,ঠাকুমা",
+            "nana,नाना,নানার", "nani,नानी,নানী,দিদা", "mama,मामा,মামার", "mami,मामी,মামীর",
+            "chacha,चाचा,kaka,কাকা,চাচা", "kaki,काकी,কাকি", "jeth,जेठ,জেঠ", "jethani,जेठानी,জেঠানী",
+            "devar,देवर,দেওর,devr,দেবর", "nanad,ननद,ননদ", "bhabhi,भाभी,ভাবী", "bhaiya,भैया,ভাইয়া,দাদা",
+            "didi,दीदी,দিদি", "bua,buaa,बुआ,বুয়া,পিসি"
+        ).map { it.split(',') }
+        val directory = groups.mapIndexed { i, terms -> Contact("Person $i", relationships = terms.first()) }
+        Mockito.`when`(repository.loadAll()).thenReturn(directory)
+        groups.forEachIndexed { i, terms ->
+            for (word in terms) {
+                val request = "call my $word"
+                assertEquals(request, listOf(directory[i]), parser.resolve(request).matches)
+                assertEquals(word, listOf(directory[i]), parser.resolveAlias(word, directory).matches)
+            }
+        }
+    }
+
+    @Test fun everyShippedRelationshipIsDistinctAndReachableThroughTheParser() {
+        val terms = VoiceVocabulary.DEFAULT_RELATIONSHIPS.split(',').map(Contact::normalized)
+        assertEquals(terms.distinct(), terms)
+        for (term in terms) {
+            val key = VoiceVocabulary.relation(term)
+            assertEquals(term, key, VoiceVocabulary.relation(key))
+            val target = Contact("Owner", relationships = key)
+            val directory = listOf(target)
+            val command = parser.parse("call $term")
+            assertNotNull(term, command.relationship)
+            assertNull(term, command.contactName)
+            assertEquals(term, directory, parser.resolveAlias(term, directory).matches)
+        }
+    }
+
+    @Test fun equivalentRolesAreAmbiguousAndContradictoryRequestsStayBlocked() {
+        val one = Contact("One", relationships = "father")
+        val two = Contact("Two", relationships = "বাবা")
+        val three = Contact("Three", relationships = "mother")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(one, two, three))
+        for (phrase in listOf("call पिता", "বাবাকে কল করো", "বাবার চ্যাট খোলো", "call baap")) {
+            assertEquals(phrase, listOf(one, two), parser.resolve(phrase).matches)
+        }
+        assertEquals(one, parser.resolve("call বাবা One").matches.single())
+        assertTrue(parser.resolve("call বাবা Three").matches.isEmpty())
+        assertTrue(parser.resolve("বাবাকে আর মাকে কল করো").needsClarification())
+        assertTrue(parser.resolve("call বাবা মা").needsClarification())
+        assertTrue(parser.resolve("বাবাকে কল করো না").matches.isEmpty())
+        assertTrue(parser.resolve("call বাবারাম").matches.isEmpty())
+        assertTrue(parser.resolve("call বাবারবন্ধু").matches.isEmpty())
     }
 
     @Test fun mixedScriptNamesResolveAndRegionalNegationsWin() {

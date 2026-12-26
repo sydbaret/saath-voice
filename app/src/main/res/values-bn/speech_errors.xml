@@ -11,7 +11,7 @@
     <string name="speech_bad_response">স্পিচ পরিষেবার উত্তর পড়া যায়নি। ব্রিজের সংস্করণ দেখে নিন।</string>
     <string name="speech_network">স্পিচ পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।</string>
     <string name="speech_playback">প্রশ্নটি শোনানো যায়নি। অডিও সেটিংস দেখুন।</string>
-    <string name="speech_disconnected">স্পিচ সংযোগ বিচ্ছিন্ন হয়েছে। আবার চেষ্টা করার আগে সেটিংস দেখুন।</string>
+    <string name="speech_disconnected">স্পিচ সংযোগ বিচ্ছিন্ন হয়েছে। সেটিংস থেকে আবার সংযোগ করুন অথবা Android-এর স্পিচ পরিষেবা বেছে নিন।</string>
     <string name="speech_busy">মাইক্রোফোন ব্যস্ত। অন্য রেকর্ডিং অ্যাপ বন্ধ করে আবার চেষ্টা করুন।</string>
     <string name="speech_uncertain">উত্তর স্পষ্ট ছিল না। আবার উত্তর দিন অথবা বোতাম ব্যবহার করুন।</string>
 </resources>

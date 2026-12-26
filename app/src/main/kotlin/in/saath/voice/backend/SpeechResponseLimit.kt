@@ -80,6 +80,14 @@ internal fun decodePrompt(value: String): ByteArray {
     } catch (_: IllegalArgumentException) {
         invalid()
     }
+    validatePromptWav(bytes, requireSignal = false)
+    return bytes
+}
+
+// A valid, silent PCM fixture may cross the transport boundary, but it cannot be
+// used as a spoken question. Ignore non-audio metadata when checking the signal.
+internal fun validatePromptWav(bytes: ByteArray, requireSignal: Boolean) {
+    fun invalid(): Nothing = throw SpeechException(SpeechFailure.INVALID_RESPONSE)
     if (bytes.size !in 46..MAX_WAV) invalid()
     val wav = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
     fun tag(offset: Int) = String(bytes, offset, 4, Charsets.US_ASCII)
@@ -104,11 +112,11 @@ internal fun decodePrompt(value: String): ByteArray {
             "data" -> {
                 if (sampleRate == 0 || audioBytes != 0 || size <= 0 || size % 2 != 0 ||
                     size > 90 * sampleRate * 2) invalid()
+                if (requireSignal && (position until position + size).all { bytes[it] == 0.toByte() }) invalid()
                 audioBytes = size
             }
         }
         position += size + (size and 1)
     }
     if (position != bytes.size || audioBytes == 0) invalid()
-    return bytes
 }

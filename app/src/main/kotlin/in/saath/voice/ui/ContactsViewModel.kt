@@ -6,6 +6,8 @@ import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.ContactRepository
 import `in`.saath.voice.domain.ContactRepair
 import `in`.saath.voice.domain.UnreadableContacts
+import `in`.saath.voice.domain.command.VoiceVocabulary
+import `in`.saath.voice.domain.command.matchesRelationship
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -94,9 +96,11 @@ internal class ContactsViewModel(private val repository: ContactRepository) : Vi
 
     private suspend fun matching(people: List<Contact>, term: String): List<Contact> {
         val context = currentCoroutineContext()
+        val key = VoiceVocabulary.relation(term)
         return people.filter { contact ->
             context.ensureActive()
-            contact.searchTerms.any { it.contains(term) } || contact.relationTerms.any { it.contains(term) }
+            contact.searchTerms.any { it.contains(term) } || contact.relationTerms.any { it.contains(term) } ||
+                contact.matchesRelationship(key, includeNames = true)
         }
     }
 

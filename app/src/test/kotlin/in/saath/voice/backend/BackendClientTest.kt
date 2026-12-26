@@ -2,6 +2,7 @@ package `in`.saath.voice.backend
 
 import com.google.gson.JsonParser
 import `in`.saath.voice.config.SpeechConfiguration
+import `in`.saath.voice.speech.SpeechFailure
 import `in`.saath.voice.speech.wavHeader
 import java.io.File
 import java.util.Base64
@@ -174,6 +175,25 @@ class BackendClientTest {
         }
     }
 
+    @Test fun immediateRetryHeaderCannotReplayEitherBillableRequest() {
+        authenticate()
+        val file = File.createTempFile("test-input", ".wav").apply { writeBytes(pcm) }
+        try {
+            for (route in listOf("/speech-to-text", "/text-to-speech")) {
+                server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+                val pending = if (route == "/speech-to-text") {
+                    client.speechToTextMultipart(file, "hi-IN", "saaras:v4", "transcribe")
+                } else client.textToSpeechBulbul("test", "hi-IN", "priya", 1.0, "wav", 3000)
+                val failure = assertThrows(ExecutionException::class.java) { pending.get(5, TimeUnit.SECONDS) }
+                assertEquals(SpeechFailure.UNAVAILABLE, SpeechFailure.from(failure))
+                assertEquals(route, server.takeRequest().path)
+            }
+            assertEquals(4, server.requestCount)
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun wrongCertificateRejectsServerBeforeSharingPairingCode() = runBlocking {
         val other = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
         connection.connect(other.certificatePem().toByteArray(), code)
@@ -190,7 +210,8 @@ class BackendClientTest {
         val pending = client.textToSpeechBulbul("hi", "hi-IN", "priya", 1.0, "wav", 3000)
         assertTrue(runCatching { pending.get(5, TimeUnit.SECONDS) }.isFailure)
         val failed = withTimeout(5000) { connection.state.first { !it.connected } }
-        assertEquals("android", failed.provider)
+        assertEquals("saaras", failed.provider)
+        assertFalse(failed.speechReady)
         assertEquals(BridgeIssue.EXPIRED, failed.issue)
         assertEquals("/text-to-speech", server.takeRequest().path)
         assertEquals(3, server.requestCount)
@@ -198,6 +219,27 @@ class BackendClientTest {
         client.onExpired(stale)
         assertTrue(connection.state.value.connected)
         assertNotSame(stale, client.current)
+    }
+
+    @Test fun monitorNetworkLossAndFailedReconnectNeverSelectAndroid() = runBlocking {
+        authenticate()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        connection.setForeground(true)
+        val lost = withTimeout(5000) { connection.state.first { !it.connected } }
+        assertEquals(BridgeIssue.UNREACHABLE, lost.issue)
+        assertEquals("saaras", lost.provider)
+        assertFalse(lost.speechReady)
+        assertNull(client.current)
+        server.enqueue(MockResponse().setBody(healthy))
+        server.enqueue(MockResponse().setResponseCode(401))
+        connection.connect(certificate, code)
+        val rejected = withTimeout(5000) { connection.state.first { !it.connecting } }
+        assertEquals(BridgeIssue.CODE, rejected.issue)
+        assertFalse(rejected.speechReady)
+        assertEquals("saaras", rejected.provider)
+        connection.disconnect()
+        assertTrue(connection.state.value.speechReady)
+        assertEquals("android", connection.state.value.provider)
     }
 
     @Test fun unavailableSubscriptionDoesNotAttemptPairing() = runBlocking {

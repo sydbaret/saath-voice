@@ -30,6 +30,11 @@ data class BackendState(
     val generation: Long = 0
 ) {
     val failed get() = issue != null
+    val speechReady get() = !connecting && when (provider) {
+        "android" -> !connected
+        "saaras" -> connected
+        else -> false
+    }
 }
 
 /** All state transitions run on main. A previous session can never end a more recent one. */
@@ -38,7 +43,11 @@ class BackendConnectionManager(
     private val config: SpeechConfiguration
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val current = MutableStateFlow(BackendState())
+    // A process restart loses the session credential, never the user's choice of provider.
+    private val current = MutableStateFlow(
+        if (config.recognitionProvider == "saaras") BackendState(provider = "saaras", issue = BridgeIssue.EXPIRED)
+        else BackendState()
+    )
     val state = current.asStateFlow()
     private var pairing: Job? = null
     private var monitor: Job? = null
@@ -55,7 +64,7 @@ class BackendConnectionManager(
         if (current.value.connecting || current.value.connected) return
         val cert = if (certificate.isEmpty()) remembered ?: certificate else certificate.copyOf()
         val number = current.value.generation + 1
-        current.value = BackendState(connecting = true, generation = number)
+        current.value = BackendState(connecting = true, generation = number, provider = current.value.provider)
         pairing = scope.launch {
             try {
                 val session = withContext(Dispatchers.IO) { client.pair(cert, code) }
@@ -94,13 +103,16 @@ class BackendConnectionManager(
                 if (!immediate) delay(60_000)
                 while (isActive && client.current === session) {
                     val status = session.api.session(session.token)
-                    if (status["active"]?.asBoolean != true) throw IOException()
+                    if (status["active"]?.asBoolean != true) throw PairingFailure(BridgeIssue.EXPIRED)
                     delay(60_000)
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                if (client.current === session) end(BridgeIssue.EXPIRED, forget = true)
+            } catch (e: Exception) {
+                val issue = if (e is PairingFailure || (e is HttpException && e.code() == 401)) {
+                    BridgeIssue.EXPIRED
+                } else BridgeIssue.UNREACHABLE
+                if (client.current === session) end(issue, forget = true)
             }
         }
     }
@@ -114,11 +126,14 @@ class BackendConnectionManager(
         val session = client.current
         client.useSession(null)
         if (forget) remembered = null
-        config.recognitionProvider = "android"
-        current.value = BackendState(paired = remembered != null, issue = issue,
+        // Only an explicit Settings action changes speech providers. A failed reconnect
+        // must leave a previously selected Sarvam session blocked as well.
+        val provider = if (issue == null) "android" else current.value.provider
+        if (issue == null) config.recognitionProvider = provider
+        current.value = BackendState(provider = provider, paired = remembered != null, issue = issue,
             generation = current.value.generation + 1)
         // Always clear local access first. The server enforces an independent hard expiry.
-        if (session != null && issue != BridgeIssue.EXPIRED) scope.launch(Dispatchers.IO) {
+        if (session != null && issue == null) scope.launch(Dispatchers.IO) {
             try {
                 session.api.revoke(session.token)
             } catch (_: IOException) {

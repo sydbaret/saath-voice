@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.domain.DuplicateWhatsAppNumber
 import `in`.saath.voice.domain.StaleContact
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -61,6 +62,34 @@ class ContactRepositoryTest {
         repository.save(Contact("Alice", "Ali", "", ""))
         assertEquals(2, repository.loadAll().size)
         assertEquals(listOf("Rishu Majumdar", "Alice"), repository.contacts.first().map { it.exactName })
+    }
+
+    @Test fun legacyFieldsAndMalformedRowsCannotActivateNumberLinks() = runTest {
+        val stored = Contact("Stored")
+        database.contacts().save(stored.toRow().copy(whatsAppNumber = "+12025550112?text=hi"))
+        prefs.edit().putString("contacts_json", """[
+            {"id":"old","exactName":"Imported","whatsAppNumber":"+12025550113"}
+        ]""").commit()
+        val rows = repository.contacts.first()
+        assertEquals(listOf(stored, Contact("Imported", id = "old")), rows)
+        val invalid = stored.copy(whatsAppNumber = "12025550112")
+        assertTrue(runCatching { repository.save(invalid) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(rows, repository.loadAll())
+    }
+
+    @Test fun onlyOneConcurrentWriterCanClaimANumberAndDeletionReleasesIt() = runTest {
+        val first = Contact("First", whatsAppNumber = "+12025550114")
+        val second = Contact("Second", whatsAppNumber = first.whatsAppNumber)
+        val results = listOf(first, second).map { contact ->
+            async { runCatching { repository.save(contact) } }
+        }.awaitAll()
+        assertTrue(results.single { it.isFailure }.exceptionOrNull() is DuplicateWhatsAppNumber)
+        val owner = repository.loadAll().single()
+        assertEquals(owner, database.contacts().all().single().toContact())
+        val other = if (owner == first) second else first
+        repository.delete(owner.id)
+        repository.save(other)
+        assertEquals(other, RoomContactRepository(database, prefs).contacts.first().single())
     }
 
     @Test fun updateContact_byId() = runTest {

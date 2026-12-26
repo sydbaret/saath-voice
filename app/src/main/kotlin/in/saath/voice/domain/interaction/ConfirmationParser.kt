@@ -6,12 +6,47 @@ internal object ConfirmationParser {
     enum class Answer { CONFIRMED, CANCELLED, AMBIGUOUS }
     private val separators = Regex("""[\s.,!?।…]+""")
 
+    fun words(raw: String) = VoiceVocabulary.normalize(raw).replace('’', '\'').replace(separators, " ").trim()
+
+    fun repeat(raw: String) = words(raw) in setOf(
+        "repeat", "say again", "repeat please", "again", "फिर से", "दोहराओ", "दोहराएँ", "फिर बोलो",
+        "আবার", "আবার বলো", "আবার বলুন"
+    )
+
+    private val ordinals = listOf(
+        setOf("1", "one", "first", "पहला", "पहली", "एक", "প্রথম", "প্রথমটা", "এক"),
+        setOf("2", "two", "second", "दूसरा", "दूसरी", "दो", "দ্বিতীয়", "দ্বিতীয়টা", "দুই"),
+        setOf("3", "three", "third", "तीसरा", "तीसरी", "तीन", "তৃতীয়", "তিন")
+    ).map { it.mapTo(mutableSetOf(), VoiceVocabulary::normalize) }
+
+    fun ordinal(raw: String): Int {
+        val reply = words(raw).removePrefix("the ").removeSuffix(" one")
+        return reply.toIntOrNull()?.takeIf { it > 0 }?.minus(1)
+            ?: ordinals.indexOfFirst { reply in it }
+    }
+
+    private val hesitation = setOf("maybe", "unsure", "not sure", "शायद", "पता नहीं", "হয়তো", "জানি না")
+        .mapTo(mutableSetOf(), VoiceVocabulary::normalize)
+
+    fun uncertain(raw: String) = raw.isBlank() || words(raw) in hesitation ||
+        (words(raw) in VoiceVocabulary.affirmative && parse(raw) != Answer.CONFIRMED)
+
+    // A rejection can introduce an explicit replacement. Never pass its remainder to
+    // the approval parser as a positive answer, even if it consists of just "yes".
+    fun correction(raw: String): String {
+        val text = words(raw)
+        val revision = if (text.startsWith("no i meant ") ||
+            (text.startsWith("no ") && text.endsWith(" instead"))) text.removePrefix("no ") else text
+        return revision.removePrefix("i meant ").removePrefix("change to ").removePrefix("make it ")
+            .removePrefix("instead ").removeSuffix(" instead")
+    }
+
     fun parse(raw: String): Answer {
-        val text = VoiceVocabulary.normalize(raw).replace('’', '\'').replace(separators, " ").trim()
+        val text = words(raw)
         return when {
             text.contains("never mind") || text.split(' ').any { it in VoiceVocabulary.negative } -> Answer.CANCELLED
             // Only an entire affirmative phrase authorizes the action.
-            text in VoiceVocabulary.affirmative -> Answer.CONFIRMED
+            text in VoiceVocabulary.affirmative && raw.none { it in "?？…" } -> Answer.CONFIRMED
             else -> Answer.AMBIGUOUS
         }
     }
@@ -23,17 +58,16 @@ object RecognitionPolicy {
     fun uncertain(options: List<String?>, scores: FloatArray?): Boolean {
         val top = options.firstOrNull()?.trim().orEmpty()
         if (top.isEmpty()) return true
-        val score = scores?.firstOrNull()?.takeIf { it in 0f..1f }
-        if (score != null && score < 0.5f) return true
+        val score = scores?.firstOrNull()
+        if (score != null && score != -1f && score !in 0.5f..1f) return true
         val answer = ConfirmationParser.parse(top)
-        return options.withIndex().drop(1).any { (i, text) ->
-            val other = text?.trim().orEmpty()
-            if (other.isEmpty() || top.equals(other, true)) return@any false
+        return options.drop(1).any { alternative ->
+            val other = alternative?.trim().orEmpty()
             val rival = ConfirmationParser.parse(other)
-            val conflicting = (answer == ConfirmationParser.Answer.CONFIRMED && rival != answer) ||
-                (answer != ConfirmationParser.Answer.CANCELLED && rival == ConfirmationParser.Answer.CANCELLED)
-            val rivalScore = scores?.getOrNull(i)?.takeIf { it in 0f..1f }
-            conflicting || (score != null && rivalScore != null && score - rivalScore <= 0.1f && answer != rival)
+            // Synonymous complete approvals agree. Two different names or actions do not,
+            // even if both happen to be classified as ambiguous confirmation answers.
+            other.isBlank() || rival != answer || (answer == ConfirmationParser.Answer.AMBIGUOUS &&
+                ConfirmationParser.words(other) != ConfirmationParser.words(top))
         }
     }
 }

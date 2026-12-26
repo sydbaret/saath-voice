@@ -1,0 +1,11 @@
+<resources>
+    <string name="link_chat">Ask WhatsApp to open the chat for %1$s? Check their details before continuing.</string>
+    <string name="link_find">Find %1$s by opening their number in WhatsApp? Check the chat yourself.</string>
+    <string name="link_voice">Open the WhatsApp chat for %1$s for a voice call? Check their details and start the call yourself.</string>
+    <string name="link_video">Open the WhatsApp chat for %1$s for a video call? Check their details and start the call yourself.</string>
+    <string name="link_sent">Asked WhatsApp to open the chat. Check the number and account before continuing. No call was placed.</string>
+    <string name="number_visible">The chat showed the requested number. Verify the person before continuing. No call was placed.</string>
+    <string name="guide_voice">Check the person and number before a voice call.</string>
+    <string name="guide_video">Check the person and number before a video call.</string>
+    <string name="guide_chat">Check the person and number before continuing.</string>
+</resources>

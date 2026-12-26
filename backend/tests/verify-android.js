@@ -12,7 +12,10 @@ const { identity } = require('../bridge');
 async function test() {
   const serial = process.argv[2];
   assert.match(serial, /^emulator-\d+$/);
-  const adb = (...args) => promisify(execFile)('adb', ['-s', serial, ...args], {
+  // Allow the same isolated, local ADB server used for installation and instrumentation.
+  const adbPort = process.env.ANDROID_ADB_SERVER_PORT || '5037';
+  assert.match(adbPort, /^\d{1,5}$/);
+  const adb = (...args) => promisify(execFile)('adb', ['-P', adbPort, '-s', serial, ...args], {
     timeout: 60000, env: { PATH: process.env.PATH, HOME: process.env.HOME }
   });
   const sessions = pairing();

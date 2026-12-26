@@ -1,6 +1,7 @@
 package `in`.saath.voice.speech
 
 import android.content.Context
+import android.media.AudioFormat
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import androidx.test.core.app.ApplicationProvider
@@ -102,11 +103,58 @@ class AndroidSpeechSynthesizerTest {
         assertTrue(tts.isShutdown)
     }
 
+    @Test fun repeatedInitializationCannotReplaceTheFileAndInterruptedSynthesisCannotComplete() {
+        val tts = render()
+        val file = tts.lastSynthesizeToFile
+        tts.onInitListener.onInit(TextToSpeech.SUCCESS)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(file, tts.lastSynthesizeToFile)
+        file.writeBytes(silentWav())
+        val progress = tts.utteranceProgressListener
+        progress.onStop("1", true)
+        progress.onDone("1")
+        shadowOf(Looper.getMainLooper()).idleFor(11, java.util.concurrent.TimeUnit.SECONDS)
+        verify(listener).onFailure(SpeechFailure.PLAYBACK)
+        verifyNoMoreInteractions(listener)
+        assertFalse(file.exists())
+        assertTrue(tts.isShutdown)
+    }
+
+    @Test fun successForAnotherUtteranceDoesNotEnablePlayback() {
+        val tts = render()
+        val file = tts.lastSynthesizeToFile
+        file.writeBytes(silentWav())
+        tts.utteranceProgressListener.onDone("unrelated")
+        shadowOf(Looper.getMainLooper()).idle()
+        verify(listener).onFailure(SpeechFailure.PLAYBACK)
+        verifyNoMoreInteractions(listener)
+        assertFalse(file.exists())
+        assertTrue(tts.isShutdown)
+    }
+
+    @Test fun reportedDigitalSilenceCannotBeASuccessfulReadback() {
+        val tts = render()
+        val file = tts.lastSynthesizeToFile
+        file.writeBytes(silentWav())
+        val progress = tts.utteranceProgressListener
+        progress.onBeginSynthesis("1", 16_000, AudioFormat.ENCODING_PCM_16BIT, 1)
+        progress.onAudioAvailable("1", ByteArray(1600))
+        progress.onDone("1")
+        shadowOf(Looper.getMainLooper()).idle()
+        verify(listener).onFailure(SpeechFailure.PLAYBACK)
+        verifyNoMoreInteractions(listener)
+        assertFalse(file.exists())
+        assertTrue(tts.isShutdown)
+    }
+
     @Test fun playbackTakesOwnershipBeforeTheWatchdogCanFire() {
         val tts = render()
         val file = tts.lastSynthesizeToFile
         try {
-            file.writeBytes(silentWav())
+            val pcm = promptWav()
+            file.writeBytes(pcm)
+            tts.utteranceProgressListener.onBeginSynthesis("1", 16_000, AudioFormat.ENCODING_PCM_16BIT, 1)
+            tts.utteranceProgressListener.onAudioAvailable("1", pcm.copyOfRange(44, pcm.size))
             tts.utteranceProgressListener.onDone("1")
             shadowOf(Looper.getMainLooper()).idleFor(11, java.util.concurrent.TimeUnit.SECONDS)
             verify(listener).onResult(file.absolutePath)

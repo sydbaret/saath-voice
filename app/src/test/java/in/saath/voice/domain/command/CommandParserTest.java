@@ -228,9 +228,9 @@ public class CommandParserTest {
         assertEquals("রিশু", res.getMatches().get(0).getExactName());
     }
     @Test
-    public void parse_voiceCallKeyword_returnsVoiceCallAction() {
+    public void parse_unspecifiedBengaliCallRequiresType() {
         InterpretedCommand cmd = parser.parse("কল রিশু");
-        assertEquals(CommandType.VOICE_CALL, cmd.getAction());
+        assertEquals(CommandType.CALL, cmd.getAction());
         assertNotNull(cmd.getContactName());
     }
     @Test
@@ -260,7 +260,7 @@ public class CommandParserTest {
     public void parse_noName_returnsNullContactName() {
         InterpretedCommand cmd = parser.parse("কল");
         assertNull(cmd.getContactName());
-        assertEquals(CommandType.VOICE_CALL, cmd.getAction());
+        assertEquals(CommandType.CALL, cmd.getAction());
     }
     @Test
     public void parse_cancelDuringClarification_returnsCancel() {

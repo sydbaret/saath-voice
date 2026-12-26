@@ -1,0 +1,12 @@
+<resources>
+    <string name="whatsapp_number_label">WhatsApp নম্বর (ঐচ্ছিক)</string>
+    <string name="whatsapp_number_help">ফাঁক না রেখে +, দেশের কোড ও নম্বর লিখুন। চ্যাট খোলার অনুমতি দিলে Saath নম্বরটি WhatsApp-কে দেবে। নিজে চ্যাট খুঁজতে চাইলে খালি রাখুন।</string>
+    <string name="whatsapp_number_invalid">+ এর পরে দেশের কোড সহ ৮ থেকে ১৫টি অঙ্ক (0–9) লিখুন। প্রথম অঙ্ক 0 হতে পারবে না।</string>
+    <string name="whatsapp_number_taken">এই নম্বরটি অন্য একজনের নামে আছে। সেভ করার আগে দুজনের তথ্য মিলিয়ে নিন।</string>
+    <string name="whatsapp_number_review">WhatsApp নম্বর মিলিয়ে নিন</string>
+    <string name="whatsapp_number_confirm">%1$s\n%2$s\n\nএটি যে ওঁরই WhatsApp নম্বর, তা কি মিলিয়ে নিয়েছেন? Saath যাচাই করতে পারে না নম্বরটি কার।</string>
+    <string name="whatsapp_number_remove">%1$s-এর তথ্য থেকে এই নম্বরটি সরাবেন?\n%2$s\n\nআপনাকেই চ্যাট খুঁজতে হবে।</string>
+    <string name="whatsapp_number_save">নিশ্চিত করে সেভ করুন</string>
+    <string name="whatsapp_number_unlink">নম্বর সরান</string>
+    <string name="whatsapp_number_ending">WhatsApp নম্বরের শেষ চারটি অঙ্ক %1$s</string>
+</resources>

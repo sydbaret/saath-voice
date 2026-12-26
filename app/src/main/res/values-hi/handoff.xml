@@ -1,0 +1,11 @@
+<resources>
+    <string name="link_chat">%1$s की चैट WhatsApp में खोलूँ? आगे बढ़ने से पहले उनकी जानकारी जाँचें।</string>
+    <string name="link_find">%1$s को खोजने के लिए उनका नंबर WhatsApp में खोलूँ? चैट खुद जाँचें।</string>
+    <string name="link_voice">वॉइस कॉल के लिए %1$s की चैट WhatsApp में खोलूँ? जानकारी जाँचकर कॉल खुद शुरू करें।</string>
+    <string name="link_video">वीडियो कॉल के लिए %1$s की चैट WhatsApp में खोलूँ? जानकारी जाँचकर कॉल खुद शुरू करें।</string>
+    <string name="link_sent">WhatsApp को चैट खोलने का अनुरोध भेजा है। आगे बढ़ने से पहले नंबर और खाता जाँचें। कॉल नहीं की गई।</string>
+    <string name="number_visible">चैट में वही नंबर दिखा। आगे बढ़ने से पहले व्यक्ति की पहचान जाँचें। कॉल नहीं की गई।</string>
+    <string name="guide_voice">वॉइस कॉल से पहले व्यक्ति और नंबर जाँचें।</string>
+    <string name="guide_video">वीडियो कॉल से पहले व्यक्ति और नंबर जाँचें।</string>
+    <string name="guide_chat">आगे बढ़ने से पहले व्यक्ति और नंबर जाँचें।</string>
+</resources>
