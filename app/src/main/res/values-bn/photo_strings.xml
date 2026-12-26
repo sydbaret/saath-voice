@@ -1,15 +1,13 @@
 <resources>
     <string name="photo_choose">ছবি নির্বাচন করুন</string>
     <string name="photo_preview_title">ছবি পর্যালোচনা</string>
-    <string name="photo_preview_subtitle">%1$s এর সাথে শেয়ার করুন</string>
     <string name="photo_change_photo">ছবি পরিবর্তন করুন</string>
     <string name="photo_change_person">ব্যক্তি পরিবর্তন করুন</string>
     <string name="photo_continue">WhatsApp-এ চালিয়ে যান</string>
-    <string name="photo_cancel">বাতিল করুন</string>
-    <string name="photo_preview_uri">URI: %1$s</string>
     <string name="photo_missing">কোনো ছবি নির্বাচন করা হয়নি।</string>
-    <string name="photo_large">ছবি বড়। একটি কপি সংরক্ষণ করা হচ্ছে।</string>
     <string name="photo_revoked">ছবি অ্যাক্সেস বাতিল করা হয়েছে।</string>
-    <string name="photo_orientation">ছবির দিকভ্রান্তি ভিন্ন হতে পারে।</string>
-    <string name="photo_share_hint">WhatsApp আপনাকে আবার ব্যক্তি বেছে নিতে বলতে পারে।</string>
+    <string name="portrait_label">পরিচিতের ছবি</string>
+    <string name="portrait_remove">ছবি সরান</string>
+    <string name="photo_unreadable">ছবি খোলা যায়নি। অন্য ছবি বেছে নিন।</string>
+    <string name="photo_verify">WhatsApp-এ সঠিক ব্যক্তিকে বেছে নিন। পাঠানোর আগে তাঁর তথ্য মিলিয়ে নিন।</string>
 </resources>

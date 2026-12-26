@@ -92,6 +92,27 @@ class ContactEditorPersistenceTest {
         assertEquals(id, parser.resolve("call Short").matches.single().id)
     }
 
+    @Test fun nicknameEditsPreserveThePortraitUntilExplicitRemoval() = runTest {
+        val portrait = "dGh1bWJuYWls" // Opaque synthetic thumbnail payload.
+        val draft = ContactDraft("Maya", portrait = portrait)
+        assertEquals(EditorState.Saved, editor().submit(draft))
+        reopen()
+        val person = people.loadAll().single()
+        assertEquals(portrait, person.portrait)
+        val teaching = editor(person.id)
+        val loaded = (teaching.state.value as EditorState.Editing).draft
+        assertEquals(draft, loaded)
+        assertEquals(EditorState.Saved, teaching.submit(loaded.copy(newNickname = "Mimi")))
+        reopen()
+        assertEquals(portrait, people.loadAll().single().portrait)
+        val editing = editor(person.id)
+        val latest = (editing.state.value as EditorState.Editing).draft
+        assertEquals(EditorState.Saved, editing.submit(latest.copy(portrait = null)))
+        reopen()
+        assertNull(people.loadAll().single().portrait)
+        assertEquals(listOf("Mimi"), people.loadAll().single().nicknamesList)
+    }
+
     @Test fun taughtPronunciationWorksAfterRestartRenameReplacementAndDeletion() = runTest {
         val person = Contact("First")
         people.save(person)
@@ -158,7 +179,9 @@ class ContactEditorPersistenceTest {
         context.openOrCreateDatabase(file, Context.MODE_PRIVATE, null).use { db ->
             for (item in entities) {
                 val table = item.asJsonObject
-                db.execSQL(table["createSql"].asString.replace("${'$'}{TABLE_NAME}", table["tableName"].asString))
+                fun create(sql: String) = db.execSQL(sql.replace("${'$'}{TABLE_NAME}", table["tableName"].asString))
+                create(table["createSql"].asString)
+                table.getAsJsonArray("indices")?.forEach { create(it.asJsonObject["createSql"].asString) }
             }
             db.execSQL("INSERT INTO completed_imports VALUES ('contact_prefs')")
             db.execSQL("INSERT INTO contacts VALUES ($row)")
@@ -205,6 +228,20 @@ class ContactEditorPersistenceTest {
         reopen()
         assertEquals(expected.copy(whatsAppNumber = linked.whatsAppNumber), people.loadAll().single())
         assertFalse(linked.whatsAppNumber in people.loadAll().single().searchTerms)
+    }
+
+    @Test fun versionThreePreservesReviewedNumbersWhenAddingPortraits() = runTest {
+        upgrade(3, "'id', 'Maya', '', 'माया', 'মায়া', 'Mini', 'friend', '', 0, '+12025550112'")
+        val person = people.contacts.first().single()
+        assertEquals("+12025550112", person.whatsAppNumber)
+        assertNull(person.portrait)
+        val vm = editor(person.id)
+        val draft = (vm.state.value as EditorState.Editing).draft
+        val thumbnail = "dGh1bWJuYWls"
+        assertEquals(EditorState.Saved, vm.submit(draft.copy(portrait = thumbnail)))
+        reopen()
+        assertEquals(person.copy(portrait = thumbnail), people.contacts.first().single())
+        assertEquals("id", parser.resolve("call Mini").matches.single().id)
     }
 
     @Test fun malformedRoomNicknameDoesNotBlockOtherPeopleAndNeedsReviewBeforeUse() = runTest {

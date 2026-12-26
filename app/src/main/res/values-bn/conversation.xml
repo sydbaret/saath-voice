@@ -20,4 +20,5 @@
     <string name="permission_recovery">কথা বলতে অ্যাপের সেটিংসে মাইক ব্যবহারের অনুমতি দিন।</string>
     <string name="review_more">আরও দেখুন</string>
     <string name="review_top">উপরে যান</string>
+    <string name="permission_title">মাইক ব্যবহারের অনুমতি</string>
 </resources>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saath · Android</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f6f7f6;color:#111211;font:16px/1.55 system-ui,sans-serif;margin:auto;padding:5vw 6vw;max-width:1220px}
+header{display:flex;align-items:center;justify-content:space-evenly;gap:6vw}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(3.8rem,8vw,6.25rem);letter-spacing:-.075em;line-height:1.1}
+h2{font-size:1.55rem;letter-spacing:-.035em;font-weight:600;margin:4rem 0 1.6rem}
+p{color:#555d58;max-width:38ch;margin:1.5rem 0}
+a{color:#006b49;text-underline-offset:.24em}
+a:focus-visible{outline:3px solid #006b49}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,3vw,36px)}
+img,video{display:block;width:100%;background:white;border-radius:20px;box-shadow:0 3px 17px #00000009}
+video{width:min(35%,32vh,320px);aspect-ratio:6/13}
+figcaption{font-weight:500;margin-top:.8rem;text-align:center}
+footer{color:#555d58;border-top:1px solid #d9ddda;margin-top:4rem;padding:1.8rem 0;font-size:.9rem}
+@media(max-width:680px){section{grid-template-columns:1fr;max-width:360px;margin:auto;gap:2rem}header{flex-direction:column;align-items:start}video{width:min(100%,320px);margin:auto}h2{max-width:360px;margin:3.5rem auto 1.5rem}body{padding:2.5rem 8vw}}
+</style>
+<header>
+  <div>
+    <h1>saath</h1>
+    <p>Tap the microphone, ask for a video call and check the person before opening WhatsApp.</p>
+    <a href="voice.mp4">Watch the interaction · 7 seconds</a>
+  </div>
+  <video controls muted playsinline preload="metadata" poster="listening.png" src="voice.mp4" aria-label="Microphone to waveform to video call review"></video>
+</header>
+<main>
+<h2>Voice</h2>
+<section>
+  <figure><a href="home.png"><img loading="lazy" src="home.png" alt="Ready"></a><figcaption>Ready</figcaption></figure>
+  <figure><a href="listening.png"><img loading="lazy" src="listening.png" alt="Listening"></a><figcaption>Listening</figcaption></figure>
+  <figure><a href="review.png"><img loading="lazy" src="review.png" alt="Video call review"></a><figcaption>Video call review</figcaption></figure>
+</section>
+<h2>Contacts</h2>
+<section>
+  <figure><a href="contacts.png"><img loading="lazy" src="contacts.png" alt="My contacts"></a><figcaption>My contacts</figcaption></figure>
+  <figure><a href="editor.png"><img loading="lazy" src="editor.png" alt="Add a contact"></a><figcaption>Add a contact</figcaption></figure>
+  <figure><a href="nicknames.png"><img loading="lazy" src="nicknames.png" alt="Nicknames"></a><figcaption>Nicknames</figcaption></figure>
+</section>
+<h2>Choose and check</h2>
+<section>
+  <figure><a href="actions.png"><img loading="lazy" src="actions.png" alt="Choose an action"></a><figcaption>Choose an action</figcaption></figure>
+  <figure><a href="photo.png"><img loading="lazy" src="photo.png" alt="Review a photo"></a><figcaption>Review a photo</figcaption></figure>
+  <figure><a href="change-person.png"><img loading="lazy" src="change-person.png" alt="Change the recipient"></a><figcaption>Change the recipient</figcaption></figure>
+</section>
+<h2>Preferences and access</h2>
+<section>
+  <figure><a href="settings.png"><img loading="lazy" src="settings.png" alt="Settings"></a><figcaption>Settings</figcaption></figure>
+  <figure><a href="languages.png"><img loading="lazy" src="languages.png" alt="Language"></a><figcaption>Language</figcaption></figure>
+  <figure><a href="permission.png"><img loading="lazy" src="permission.png" alt="Microphone access"></a><figcaption>Microphone access</figcaption></figure>
+</section>
+<h2>Small screens</h2>
+<section>
+  <figure><a href="home-en.png"><img loading="lazy" src="home-en.png" alt="English"></a><figcaption>English</figcaption></figure>
+  <figure lang="hi"><a href="home-hi.png"><img loading="lazy" src="home-hi.png" alt="हिन्दी"></a><figcaption>हिन्दी</figcaption></figure>
+  <figure lang="bn"><a href="home-bn.png"><img loading="lazy" src="home-bn.png" alt="বাংলা"></a><figcaption>বাংলা</figcaption></figure>
+</section>
+<h2>Video call review</h2>
+<section>
+  <figure><a href="video.png"><img loading="lazy" src="video.png" alt="English"></a><figcaption>English</figcaption></figure>
+  <figure lang="hi"><a href="video-hi.png"><img loading="lazy" src="video-hi.png" alt="हिन्दी"></a><figcaption>हिन्दी</figcaption></figure>
+  <figure lang="bn"><a href="video-bn.png"><img loading="lazy" src="video-bn.png" alt="বাংলা"></a><figcaption>বাংলা</figcaption></figure>
+</section>
+</main>
+<footer>Android 16 emulator captures with fictional contacts and sample images. The silent clip uses native Compose frames and simulated speech levels. Settings is shown with test data in an isolated Compose activity. No call was placed or photo sent.</footer>
+</html>

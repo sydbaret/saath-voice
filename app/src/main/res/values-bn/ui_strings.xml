@@ -8,10 +8,7 @@
     <string name="contact_help">WhatsApp-এ নামটি যেভাবে আছে সেভাবেই লিখুন।</string>
     <string name="delete_failed">মুছতে পারিনি। আবার চেষ্টা করুন।</string>
     <string name="listening_hint">নাম বলুন আর কী করতে চান জানান।</string>
-    <string name="home_first_add">যোগ করুন</string>
-    <string name="home_add">নাম যোগ করুন</string>
     <string name="home_paused">এখন শুনতে পাচ্ছি না। সেটিংস খুলুন</string>
-    <string name="home_question">কার সঙ্গে কথা বলবেন?</string>
     <string name="home_speak">বলুন</string>
     <string name="language_bn">বাংলা</string>
     <string name="language_hi">हिन्दी</string>
@@ -51,6 +48,5 @@
     <string name="transcribing">মাইক বন্ধ। কথা বুঝছি…</string>
     <string name="repeat_question">প্রশ্নটি আবার শুনুন</string>
     <string name="open_whatsapp">WhatsApp খুলুন</string>
-    <string name="home_empty">কাকে যোগ করবেন?</string>
     <string name="replace_import_document">এতে একাধিক পরিচিত থাকতে পারেন। আমি বাকিদের তথ্য কপি করেছি। পুরোনো তথ্যের জায়গায় শুধু এই পরিচিতকে রাখুন।</string>
 </resources>

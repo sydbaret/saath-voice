@@ -5,7 +5,7 @@ import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.domain.command.InterpretedCommand
 
 /** A choice is scoped to one displayed question. It is never an approval. */
-data class ContactChoice(val id: String, val label: String, val number: String? = null)
+data class ContactChoice(val id: String, val label: String, val number: String? = null, val portrait: String? = null)
 data class PromptOptions(
     val revision: Long = 0,
     val actions: List<CommandType> = emptyList(),
@@ -14,7 +14,9 @@ data class PromptOptions(
     // Presentation only. Touch replies still carry a revision and a choice, never an identity to authorize.
     val person: String? = null,
     val action: CommandType? = null,
-    val multipleMatches: Boolean = false
+    val multipleMatches: Boolean = false,
+    val manual: Boolean = false,
+    val portrait: String? = null
 )
 
 /** Parsed fields survive follow-ups. Authorization and provider state deliberately live elsewhere. */

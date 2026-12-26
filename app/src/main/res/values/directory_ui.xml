@@ -3,4 +3,6 @@
     <string name="directory_more">Contact list options</string>
     <string name="directory_more_person">More options for %1$s</string>
     <string name="directory_repairs_kept">Older entries awaiting review will stay on this phone.</string>
+    <string name="contact_details">Details for %1$s</string>
+    <string name="directory_suffix" translatable="false">WhatsApp · •••• %1$s</string>
 </resources>

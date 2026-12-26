@@ -8,10 +8,7 @@
     <string name="contact_help">Copy the name exactly as it appears in WhatsApp.</string>
     <string name="delete_failed">Could not delete. Please try again.</string>
     <string name="listening_hint">Say a saved name and what you want to do.</string>
-    <string name="home_first_add">Add</string>
-    <string name="home_add">Add a name</string>
     <string name="home_paused">Voice paused. Open settings</string>
-    <string name="home_question">Who would you like to reach?</string>
     <string name="home_speak">Speak</string>
     <string name="language_bn">বাংলা</string>
     <string name="language_hi">हिन्दी</string>
@@ -51,6 +48,5 @@
     <string name="transcribing">Microphone off. Processing…</string>
     <string name="repeat_question">Repeat question</string>
     <string name="open_whatsapp">Open WhatsApp</string>
-    <string name="home_empty">Whose name will you add?</string>
     <string name="replace_import_document">This may contain several contacts. I copied the others and want to replace the original with this one contact.</string>
 </resources>

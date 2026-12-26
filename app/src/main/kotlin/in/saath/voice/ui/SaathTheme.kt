@@ -1,6 +1,5 @@
 package `in`.saath.voice.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -20,39 +19,21 @@ internal object SaathSize {
     val small = 8.dp
     val medium = 12.dp
     val regular = 16.dp
-    val gutter = 20.dp
+    val gutter = 24.dp
     val large = 24.dp
     val section = 32.dp
-    val mark = 36.dp
     val icon = 24.dp
-    val routeIcon = 32.dp
     val touch = 48.dp
     val action = 56.dp
-    val voiceHeader = 76.dp
-    val route = 104.dp
-    val compactWidth = 350.dp
-    val shortHeight = 640.dp
-    val wideWidth = 540.dp
     val landscapeHeight = 480.dp
-    val landscapeAction = 160.dp
-    val shallowAction = 136.dp
-    val shallowHeight = 280.dp
-    val compactAction = 176.dp
-    val largeTextAction = 208.dp
-    val maxAction = 232.dp
     val maxWidth = 640.dp
 }
 
 internal object SaathInk {
-    val white = Color.White
-    val nearBlack = Color(0xFF1A1A1A)
-    val subtle = Color(0xFF6B7280)
-    val deepGreen = Color(0xFF006D65)
-    val surfaceVariant = Color(0xFFF3F4F6)
-    val glow = deepGreen.copy(alpha = 0.15f)
-    val cobalt = Color(0xFF3B82F6)
-    val mango = Color(0xFFF59E0B)
-    val face = Color(0xFFFCA5A5)
+    val nearBlack = Color(0xFF111211)
+    val deepGreen = Color(0xFF006B49)
+    val subtle = Color(0xFF606461)
+    val mist = Color(0xFFF4F5F4)
 }
 
 private fun type(size: Int, leading: Int, weight: FontWeight) = TextStyle(
@@ -63,43 +44,50 @@ private fun type(size: Int, leading: Int, weight: FontWeight) = TextStyle(
     letterSpacing = 0.0.sp
 )
 
-internal val SaathWordmark = type(12, 16, FontWeight.ExtraBold).copy(letterSpacing = (-0.4).sp)
-
 private val SaathType = Typography(
-    headlineLarge = type(22, 28, FontWeight.Bold).copy(lineBreak = LineBreak.Heading),
-    headlineMedium = type(18, 26, FontWeight.SemiBold).copy(lineBreak = LineBreak.Heading),
-    headlineSmall = type(16, 22, FontWeight.SemiBold),
-    titleLarge = type(16, 24, FontWeight.SemiBold),
-    titleMedium = type(14, 20, FontWeight.Medium),
-    bodyLarge = type(14, 20, FontWeight.Normal),
-    bodyMedium = type(13, 18, FontWeight.Normal),
-    labelLarge = type(12, 16, FontWeight.Medium)
+    headlineLarge = type(32, 42, FontWeight.SemiBold).copy(lineBreak = LineBreak.Heading),
+    headlineMedium = type(28, 38, FontWeight.SemiBold).copy(lineBreak = LineBreak.Heading),
+    headlineSmall = type(23, 32, FontWeight.Medium),
+    titleLarge = type(19, 28, FontWeight.Medium),
+    titleMedium = type(17, 26, FontWeight.Medium),
+    bodyLarge = type(17, 26, FontWeight.Normal),
+    bodyMedium = type(15, 23, FontWeight.Normal),
+    bodySmall = type(14, 22, FontWeight.Normal),
+    labelLarge = type(16, 24, FontWeight.Medium),
+    labelMedium = type(14, 22, FontWeight.Medium)
 )
 
 private val SaathShapes = Shapes(
-    small = RoundedCornerShape(SaathSize.medium),
-    medium = RoundedCornerShape(SaathSize.gutter),
-    large = RoundedCornerShape(SaathSize.large),
-    extraLarge = RoundedCornerShape(SaathSize.section)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 private val Light = lightColorScheme(
-    primary = SaathInk.deepGreen,
-    onPrimary = SaathInk.white,
-    primaryContainer = Color(0xFFD1FAE5),
-    onPrimaryContainer = SaathInk.deepGreen,
-    secondary = SaathInk.subtle,
-    onSecondary = SaathInk.white,
-    secondaryContainer = Color(0xFFF3F4F6),
+    primary = SaathInk.nearBlack,
+    onPrimary = Color.White,
+    primaryContainer = SaathInk.mist,
+    onPrimaryContainer = SaathInk.nearBlack,
+    secondary = SaathInk.deepGreen,
+    onSecondary = Color.White,
+    secondaryContainer = SaathInk.mist,
     onSecondaryContainer = SaathInk.nearBlack,
+    tertiary = SaathInk.deepGreen,
     background = Color.White,
     onBackground = SaathInk.nearBlack,
     surface = Color.White,
+    surfaceTint = Color.Transparent,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = SaathInk.mist,
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = SaathInk.mist,
     onSurface = SaathInk.nearBlack,
     onSurfaceVariant = SaathInk.subtle,
-    surfaceVariant = SaathInk.surfaceVariant,
-    outline = Color(0xFFD1D5DB),
-    outlineVariant = Color(0xFFE5E7EB)
+    surfaceVariant = SaathInk.mist,
+    outline = Color(0xFF858986),
+    outlineVariant = Color(0xFFE5E7E5)
 )
 
 @Composable

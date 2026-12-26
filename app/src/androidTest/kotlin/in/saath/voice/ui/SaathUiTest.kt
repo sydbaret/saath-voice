@@ -37,10 +37,18 @@ class SaathUiTest {
         return compose.onNode(matcher)
     }
 
-    private fun tap(id: Int) = awaitNode(hasText(label(id)) and hasClickAction()).performScrollTo().performClick()
+    private fun home() = awaitNode(hasContentDescription(label(R.string.home_speak)) and hasClickAction())
+    private fun addContact() = awaitNode(hasContentDescription(label(R.string.btn_add_person)) and hasClickAction())
+        .performScrollTo().performClick()
+
+    private fun tap(id: Int) {
+        val node = awaitNode(hasText(label(id)) and hasClickAction())
+        if (!node.isDisplayed()) node.performScrollTo()
+        node.assertIsDisplayed().performClick()
+    }
 
     private fun expand(name: String) {
-        awaitNode(hasText(name) and hasClickAction()).performScrollTo().performClick()
+        awaitNode(hasContentDescription(compose.activity.getString(R.string.contact_details, name))).performScrollTo().performClick()
     }
 
     private fun requestRemoval(name: String) {
@@ -66,7 +74,7 @@ class SaathUiTest {
 
     @Test
     fun optionalAccessCanBeDeclinedAndPairingNeedsBothInputs() {
-        awaitNode(hasText(label(R.string.btn_settings)) and hasClickAction()).performClick()
+        awaitNode(hasContentDescription(label(R.string.btn_settings)) and hasClickAction()).performClick()
         compose.onAllNodes(hasText(label(R.string.connect_sarvam))).assertCountEquals(0)
         tap(R.string.setup_sarvam)
         awaitNode(hasText(label(R.string.connect_sarvam)) and hasClickAction())
@@ -81,18 +89,18 @@ class SaathUiTest {
             awaitNode(hasText(label(R.string.accessibility_open))).assertExists()
         }
         awaitNode(hasContentDescription(label(R.string.ui_back))).performClick()
-        awaitNode(hasText(label(R.string.home_speak)) and hasClickAction()).assertExists()
+        home().assertExists()
     }
 
     @Test
     fun contactSurvivesEditingAndNicknameSearch() {
         val name = "Maya " + System.nanoTime()
         // Run against an empty test install. Never operate on an existing address book.
-        awaitNode(hasText(label(R.string.home_empty))).assertExists()
+        home().assertIsDisplayed()
         tap(R.string.btn_find_contact)
         awaitNode(hasText(label(R.string.msg_no_contacts))).assertExists()
         awaitNode(hasContentDescription(label(R.string.ui_back))).performClick()
-        tap(R.string.home_first_add)
+        addContact()
         tap(R.string.btn_save)
         awaitNode(hasText(label(R.string.err_exact_name_required))).assertExists()
         // Finish single-line input before scrolling to Save. IME insets move its tap target.
@@ -100,7 +108,7 @@ class SaathUiTest {
         awaitNode(hasText(name) and hasSetTextAction()).assertIsEnabled()
         closeSoftKeyboard()
         tap(R.string.btn_save)
-        awaitNode(hasText(label(R.string.home_question))).assertExists()
+        home().assertIsDisplayed()
         compose.onAllNodes(hasText(name, substring = true)).assertCountEquals(0)
         tap(R.string.btn_find_contact)
         awaitNode(hasText(name)).assertExists()
@@ -140,13 +148,13 @@ class SaathUiTest {
     @Test
     fun rejectedNameCanBeFixedWithoutLosingThePronunciation() {
         fun field(id: Int) = awaitNode(labeledInput(label(id))).performScrollTo()
-        awaitNode(hasText(label(R.string.home_empty))).assertExists()
-        tap(R.string.home_first_add)
+        home().assertIsDisplayed()
+        addContact()
         field(R.string.hint_exact_name).performTextInput("First")
         closeSoftKeyboard()
         tap(R.string.btn_save)
-        awaitNode(hasText(label(R.string.home_question))).assertExists()
-        tap(R.string.home_add)
+        home().assertIsDisplayed()
+        addContact()
         field(R.string.hint_exact_name).performTextInput("First")
         closeSoftKeyboard()
         tap(R.string.editor_pronunciation)
@@ -158,7 +166,7 @@ class SaathUiTest {
         awaitNode(hasText("Moonlight") and hasSetTextAction()).assertIsEnabled()
         closeSoftKeyboard()
         tap(R.string.btn_save)
-        awaitNode(hasText(label(R.string.home_question))).assertExists()
+        home().assertIsDisplayed()
         tap(R.string.btn_find_contact)
         field(R.string.search_hint).performTextInput("Moonlight")
         closeSoftKeyboard()
@@ -184,8 +192,8 @@ class SaathUiTest {
         fun dialogButton(id: Int) = awaitNode(hasText(label(id)) and hasAnyAncestor(isDialog())).performClick()
         val person = "Synthetic Person"
         val number = "+12025550112"
-        awaitNode(hasText(label(R.string.home_empty))).assertExists()
-        tap(R.string.home_first_add)
+        home().assertIsDisplayed()
+        addContact()
         field(R.string.hint_exact_name).performTextReplacement(person)
         field(R.string.whatsapp_number_label).performTextReplacement(number)
         closeSoftKeyboard()
@@ -196,10 +204,17 @@ class SaathUiTest {
         awaitNode(hasText(number) and hasSetTextAction()).assertIsEnabled()
         tap(R.string.btn_save)
         dialogButton(R.string.whatsapp_number_save)
-        awaitNode(hasText(label(R.string.home_question))).assertExists()
+        home().assertIsDisplayed()
         tap(R.string.btn_find_contact)
         val ending = compose.activity.getString(R.string.whatsapp_number_ending, number.takeLast(4))
-        awaitNode(hasText(ending)).assertExists()
+        awaitNode(hasContentDescription(ending)).assertExists()
+        awaitNode(hasText(person) and hasClickAction()).performClick()
+        dialogButton(R.string.choose_video)
+        awaitNode(hasText(label(R.string.confirm_link_call))).performScrollTo().assertIsDisplayed()
+        awaitNode(hasText(number)).performScrollTo().assertIsDisplayed()
+        dialogButton(R.string.btn_cancel)
+        tap(R.string.btn_find_contact)
+        awaitNode(hasContentDescription(ending)).assertExists()
         expand(person)
         tap(R.string.btn_edit)
         awaitNode(hasText(number) and hasSetTextAction()).performScrollTo().performTextClearance()
@@ -209,7 +224,7 @@ class SaathUiTest {
         awaitNode(hasText(remove) and hasAnyAncestor(isDialog())).assertIsDisplayed()
         dialogButton(R.string.whatsapp_number_unlink)
         awaitNode(hasText(person)).assertExists()
-        compose.onAllNodes(hasText(ending)).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription(ending)).assertCountEquals(0)
         requestRemoval(person)
         dialogButton(R.string.btn_delete)
         awaitNode(hasText(label(R.string.msg_no_contacts))).assertExists()
@@ -219,7 +234,7 @@ class SaathUiTest {
     fun longNameCannotClipTheNumberOrTheOwnershipWarning() {
         val person = "Synthetic ".repeat(160) + "Last"
         val number = "+12025550112"
-        tap(R.string.home_first_add)
+        addContact()
         awaitNode(labeledInput(label(R.string.hint_exact_name)))
             .performScrollTo().performTextReplacement(person)
         awaitNode(labeledInput(label(R.string.whatsapp_number_label)))
@@ -255,7 +270,7 @@ class SaathUiTest {
 
         // Open through the real task. A second ActivityScenario launches a new task
         // and can destroy the MainActivity owned by the Compose test rule.
-        tap(R.string.home_first_add)
+        addContact()
         awaitNode(labeledInput(exactName)).performTextInput(draft)
         val first = compose.runOnIdle { checkNotNull(resumedEditor()).also { it.recreate() } }
         compose.waitUntil(10_000) {
@@ -267,17 +282,17 @@ class SaathUiTest {
         }
         awaitNode(hasText(draft) and hasSetTextAction()).assertExists()
         awaitNode(hasContentDescription(back)).performClick()
-        awaitNode(hasText(label(R.string.home_empty))).assertExists()
+        home().assertIsDisplayed()
     }
 
     @Test
     fun languageSelectionTranslatesHome() {
         awaitNode(hasContentDescription(label(R.string.btn_language))).performClick()
         awaitNode(hasText("বাংলা")).performClick()
-        awaitNode(hasText("কাকে যোগ করবেন?")).assertExists()
+        awaitNode(hasContentDescription("বলুন")).assertIsDisplayed()
         awaitNode(hasContentDescription("ভাষা")).performClick()
         awaitNode(hasText("हिन्दी")).performClick()
-        awaitNode(hasText("किसका नाम जोड़ें?")).assertExists()
+        awaitNode(hasContentDescription("बोलें")).assertIsDisplayed()
     }
 
     @Test
@@ -286,7 +301,7 @@ class SaathUiTest {
         assertEquals("Requires an isolated test profile with microphone permission initially denied.",
             denied, compose.activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        awaitNode(hasText(label(R.string.home_speak)) and hasClickAction()).performClick()
+        home().performClick()
         compose.waitUntil(8_000) {
             automation.rootInActiveWindow?.packageName?.toString()?.contains("permissioncontroller") == true
         }
@@ -296,6 +311,6 @@ class SaathUiTest {
         awaitNode(hasText(label(R.string.permission_recovery))).assertIsDisplayed()
         awaitNode(hasText(label(R.string.btn_settings)) and hasAnyAncestor(isDialog())).assertIsDisplayed().assertIsEnabled()
         awaitNode(hasText(label(R.string.ui_close))).performClick()
-        awaitNode(hasText(label(R.string.home_speak)) and hasClickAction()).assertExists()
+        home().assertExists()
     }
 }

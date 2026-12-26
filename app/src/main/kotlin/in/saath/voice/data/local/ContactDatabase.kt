@@ -24,19 +24,20 @@ data class ContactRow(
     val relationships: String,
     val languageVariations: String,
     @ColumnInfo(defaultValue = "0") val variationsApproved: Boolean = false,
-    val whatsAppNumber: String? = null
+    val whatsAppNumber: String? = null,
+    val portrait: String? = null
 ) {
     fun toContact(names: List<String> = NicknameStorage.decode(nicknames)) =
         Contact(exactName, spokenName, hindiPronunciation, bengaliPronunciation,
             id, relationships, names, languageVariations, variationsApproved,
-            whatsAppNumber?.takeIf(Contact::isValidWhatsAppNumber))
+            whatsAppNumber?.takeIf(Contact::isValidWhatsAppNumber), portrait)
 }
 
 internal fun Contact.toRow(): ContactRow {
     require(Contact.hasDisplayName(exactName) && id.isNotBlank()) { "A contact name and ID are required" }
     require(whatsAppNumber == null || Contact.isValidWhatsAppNumber(whatsAppNumber))
     return ContactRow(id, exactName.trim(), spokenName, hindiPronunciation, bengaliPronunciation,
-        NicknameStorage.encode(nicknamesList), relationships, languageVariations, variationsApproved, whatsAppNumber)
+        NicknameStorage.encode(nicknamesList), relationships, languageVariations, variationsApproved, whatsAppNumber, portrait)
 }
 
 // A durable marker prevents a crash after import from resurrecting contacts on next launch.
@@ -84,8 +85,8 @@ interface ContactDao {
 
 @Database(
     entities = [ContactRow::class, CompletedImport::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)]
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)]
 )
 abstract class ContactDatabase : RoomDatabase() {
     abstract fun contacts(): ContactDao

@@ -82,7 +82,7 @@ class InterruptionTest {
     private fun panel(): HomeViewModel {
         val manager = VoiceInteractionManager(app, recognition, CommandParser(contacts, config),
             navigation, synthesis, config, audio, clock, Dispatchers.Unconfined, backend, owner)
-        return HomeViewModel(LanguageManager(app, config), contacts, backend, manager, navigation)
+        return HomeViewModel(LanguageManager(app, config), contacts, backend, manager)
     }
     private lateinit var home: HomeViewModel
 
@@ -113,6 +113,88 @@ class InterruptionTest {
         main.idle()
         playback.last()(true)
         main.idle()
+    }
+
+    @Test fun manualReviewAndCorrectionsNeverNeedSpeechAndOnlyTheFinalQuestionCanOpenWhatsApp() {
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        provider.value = BackendState(provider = "saaras")
+        val other = Contact("Beta", whatsAppNumber = "+12025550124")
+        people.value = listOf(person, other)
+        home.touchSelectPerson(person.id)
+        assertEquals(person, home.state.value.selectedPerson)
+        assertFalse(home.requestPermission())
+        home.touchSelectAction(CommandType.VIDEO_CALL)
+        assertNull(home.state.value.selectedPerson)
+        val initial = home.state.value.voice as VoicePanel.Confirm
+        assertTrue(initial.options.manual)
+        assertEquals(person.exactName, initial.options.person)
+        assertEquals(person.whatsAppNumber, initial.options.number)
+        assertEquals(CommandType.VIDEO_CALL, initial.options.action)
+        home.answer(initial.options.revision, Reply.ChangePerson)
+        val picker = home.state.value.voice as VoicePanel.Clarify
+        assertTrue(picker.options.manual)
+        home.answer(picker.options.revision, Reply.Select(other.id))
+        val corrected = home.state.value.voice as VoicePanel.Confirm
+        home.answer(corrected.options.revision, Reply.Choose(CommandType.OPEN_CHAT))
+        val final = home.state.value.voice as VoicePanel.Confirm
+        assertEquals(CommandType.OPEN_CHAT, final.options.action)
+        assertEquals(other.whatsAppNumber, final.options.number)
+        home.answer(initial.options.revision, Reply.Confirm)
+        home.answer(corrected.options.revision, Reply.Confirm)
+        assertTrue(launches.isEmpty())
+        home.answer(final.options.revision, Reply.Confirm)
+        home.answer(final.options.revision, Reply.Confirm)
+        main.idle()
+        assertEquals("https://wa.me/12025550124", launches.single().dataString)
+        assertTrue(home.state.value.voice is VoicePanel.Success)
+        assertTrue(listeners.isEmpty())
+        assertTrue(prompts.isEmpty())
+    }
+
+    @Test fun manualReviewRejectsReassignmentInterruptionLockExpiryAndDuplicateNumbers() {
+        val guard = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        val reassigned = person.copy(whatsAppNumber = "+12025550124")
+        for (stage in 0..6) {
+            people.value = listOf(person)
+            home.touchSelectPerson(person.id)
+            if (stage == 0) people.value = listOf(reassigned)
+            if (stage == 6) people.value = listOf(person, Contact("Beta", whatsAppNumber = person.whatsAppNumber))
+            home.touchSelectAction(CommandType.VOICE_CALL)
+            when (stage) {
+                1 -> people.value = listOf(reassigned)
+                2 -> home.foregroundLost()
+                3 -> guard.setIsDeviceLocked(true)
+                4 -> elapsed += VoiceTurn.MAX_SESSION_MS
+                5 -> beforeIntent = { people.value = listOf(reassigned) }
+            }
+            home.confirm()
+            main.idle()
+            guard.setIsDeviceLocked(false)
+            beforeIntent = {}
+            assertTrue("Unsafe dispatch at stage $stage", launches.isEmpty())
+            if (stage == 2) assertNull(home.state.value.voice)
+            else assertEquals(Recovery.CONTACTS, (home.state.value.voice as VoicePanel.Error).recovery)
+            home.dismiss()
+        }
+    }
+
+    @Test fun aSpokenPhotoRequestOnlyShowsThePersonsActions() {
+        home.start(true)
+        say("photo Alpha")
+        assertEquals(person, home.state.value.selectedPerson)
+        assertNull(home.state.value.voice)
+        assertNull(home.state.value.photoPreview)
+        assertTrue(prompts.isEmpty())
+        assertTrue(launches.isEmpty())
+        home.touchCancel()
+        assertNull(home.state.value.selectedPerson)
+        home.start(true)
+        say("photo")
+        val picker = home.state.value.voice as VoicePanel.Clarify
+        home.answer(picker.options.revision, Reply.Select(person.id))
+        assertEquals(person, home.state.value.selectedPerson)
+        home.answer(picker.options.revision, Reply.Confirm)
+        assertTrue(launches.isEmpty())
     }
 
     @Test fun missingProviderOffersSettingsWithoutStartingAFallbackSession() {

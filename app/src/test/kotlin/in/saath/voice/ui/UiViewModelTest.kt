@@ -6,7 +6,6 @@ import `in`.saath.voice.domain.StaleContact
 import `in`.saath.voice.domain.ContactRepair
 import `in`.saath.voice.domain.command.CommandParser
 import `in`.saath.voice.domain.command.CommandVocabulary
-import `in`.saath.voice.domain.interaction.ContactNavigation
 import `in`.saath.voice.domain.interaction.Recovery
 import `in`.saath.voice.speech.SpeechFailure
 import kotlinx.coroutines.test.advanceTimeBy
@@ -72,7 +71,7 @@ class UiViewModelTest {
     @Test
     fun voiceWaitsForPermissionAndPersistedDataAndAllowsOnlyConfirmedAction() = runTest {
         people.snapshots.value = null
-        val vm = HomeViewModel(language, people, backend, voice, mock(ContactNavigation::class.java))
+        val vm = HomeViewModel(language, people, backend, voice)
         val states = mutableListOf<HomeState>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.toList(states) }
         vm.start(false)
@@ -102,7 +101,7 @@ class UiViewModelTest {
     @Test
     fun backingOutDuringLoadNeverStartsSpeech() = runTest {
         people.snapshots.value = null
-        val vm = HomeViewModel(language, people, backend, voice, mock(ContactNavigation::class.java))
+        val vm = HomeViewModel(language, people, backend, voice)
         vm.start(true)
         vm.foregroundLost()
         people.snapshots.value = emptyList()
@@ -326,9 +325,16 @@ class UiViewModelTest {
         val captor = ArgumentCaptor.forClass(SpeechResultListener::class.java)
         verify(speech).startListening(captor.capture())
         assertEquals(NicknameSpeech.Starting, editing().speech)
+        captor.value.onInputLevel(.4f)
+        assertEquals(0f, vm.inputLevel.value)
         captor.value.onSpeechStarted()
         assertEquals(NicknameSpeech.Listening, editing().speech)
+        captor.value.onInputLevel(.7f)
+        assertEquals(.7f, vm.inputLevel.value)
         captor.value.onTranscribing()
+        captor.value.onReadyForSpeech()
+        captor.value.onInputLevel(.9f)
+        assertEquals(0f, vm.inputLevel.value)
         assertEquals(NicknameSpeech.Transcribing, editing().speech)
         advanceTimeBy(60_000)
         runCurrent()
@@ -340,7 +346,7 @@ class UiViewModelTest {
     }
 
     @Test fun latePermissionLoadAndNicknameCallbacksCannotStartAfterAbandonment() = runTest {
-        val vm = HomeViewModel(language, people, backend, voice, mock(ContactNavigation::class.java), clock = { testScheduler.currentTime })
+        val vm = HomeViewModel(language, people, backend, voice, clock = { testScheduler.currentTime })
         assertTrue(vm.requestPermission())
         vm.foregroundLost()
         vm.permissionResult(true, false)
@@ -367,7 +373,7 @@ class UiViewModelTest {
     }
 
     @Test fun returningToSaathEndsObservationAndNeverReplaysIt() = runTest {
-        val vm = HomeViewModel(language, people, backend, voice, mock(ContactNavigation::class.java))
+        val vm = HomeViewModel(language, people, backend, voice)
         vm.onPerformingAction()
         vm.foregroundLost()
         assertEquals(VoicePanel.Acting, vm.state.value.voice)
@@ -379,7 +385,7 @@ class UiViewModelTest {
     }
 
     @Test fun restoredLockedOrDuplicatePermissionResultsNeverStartASecondCapture() = runTest {
-        val model = HomeViewModel(language, people, backend, voice, mock(ContactNavigation::class.java), clock = { testScheduler.currentTime })
+        val model = HomeViewModel(language, people, backend, voice, clock = { testScheduler.currentTime })
         model.permissionResult(granted = true, locked = false)
         assertTrue(model.requestPermission())
         assertFalse(model.requestPermission())
@@ -412,7 +418,7 @@ class UiViewModelTest {
     @Test fun homeWaitsForTheDirectoryBeforeOfferingSetupAndCanRecoverAfterReadFailure() = runTest {
         val repository = mock(ContactRepository::class.java)
         `when`(repository.contacts).thenReturn(kotlinx.coroutines.flow.flow { throw java.io.IOException() })
-        val vm = HomeViewModel(language, repository, backend, voice, mock(ContactNavigation::class.java))
+        val vm = HomeViewModel(language, repository, backend, voice)
         assertEquals(HomeDirectory.Loading, vm.state.value.directory)
         vm.refreshLanguage()
         assertEquals(HomeDirectory.Failed, vm.state.value.directory)
@@ -425,7 +431,7 @@ class UiViewModelTest {
     }
 
     @Test fun replyCaptureAndExplicitRecoveryAreDistinctFromApproval() = runTest {
-        val vm = HomeViewModel(language, people, backend, voice, mock(ContactNavigation::class.java))
+        val vm = HomeViewModel(language, people, backend, voice)
         vm.refreshLanguage()
         assertEquals(HomeDirectory.Empty, vm.state.value.directory)
         people.save(Contact("A"))

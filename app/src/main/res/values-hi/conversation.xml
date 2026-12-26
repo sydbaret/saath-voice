@@ -20,4 +20,5 @@
     <string name="permission_recovery">बोलने के लिए ऐप की सेटिंग में माइक्रोफ़ोन की अनुमति दें।</string>
     <string name="review_more">और देखें</string>
     <string name="review_top">ऊपर जाएँ</string>
+    <string name="permission_title">माइक्रोफ़ोन की अनुमति</string>
 </resources>

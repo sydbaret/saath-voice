@@ -137,6 +137,32 @@ public class VoiceInteractionManagerTest {
     }
 
     @Test
+    public void inputLevelsAreScopedToLiveCaptureAndNeverAuthorizeAReply() {
+        readyImmediately = false;
+        manager.start();
+        SpeechResultListener initial = listeners.get(0);
+        initial.onInputLevel(.1f);
+        shadowOf(Looper.getMainLooper()).idle();
+        initial.onReadyForSpeech();
+        initial.onInputLevel(.2f);
+        say("voice call Rishu");
+        SpeechResultListener reply = listeners.get(1);
+        reply.onReadyForSpeech();
+        initial.onInputLevel(.3f);
+        reply.onInputLevel(.4f);
+        reply.onTranscribing();
+        reply.onInputLevel(.5f);
+        reply.onResult("yes");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(actions.isEmpty());
+        assertNotNull(cb.tapReason);
+        manager.cancel();
+        reply.onInputLevel(.6f);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(List.of(.2f, .4f), cb.levels);
+    }
+
+    @Test
     public void stop_cleansUpResources() {
         manager.start();
         manager.stop();
@@ -765,6 +791,7 @@ public class VoiceInteractionManagerTest {
     }
 
     static class TestCallback implements VoiceInteractionManager.InteractionCallback {
+        final List<Float> levels = new ArrayList<>();
         boolean onListeningCalled;
         boolean cancelled;
         String prompt;
@@ -780,6 +807,7 @@ public class VoiceInteractionManagerTest {
         int failures;
 
         @Override public void onReplyListening() { replyStarts++; }
+        @Override public void onInputLevel(float level) { levels.add(level); }
         @Override public void onTranscribing() { transcriptions++; }
         @Override public void onTapRequired(String reason) { tapReason = reason; }
         @Override public void onRecovery(String reason, Recovery recovery) {

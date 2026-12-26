@@ -12,13 +12,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-// The same localized label sits inside the field at normal size and is a
-// separate visible label plus the editable node's accessible name at large sizes.
-internal fun labeledInput(label: String): SemanticsMatcher {
-    val scale = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.fontScale
-    val name = if (scale >= 1.3f) hasContentDescription(label) else hasText(label)
-    return name and hasSetTextAction()
-}
+// At every text size the field must expose its localized label to accessibility.
+internal fun labeledInput(label: String): SemanticsMatcher =
+    hasContentDescription(label) and hasSetTextAction()
 
 @RunWith(AndroidJUnit4::class)
 class ContactEditorUiTest {
@@ -61,6 +57,21 @@ class ContactEditorUiTest {
     }
 
     @Test
+    fun helpFollowsFocusAndErrorsTakePrecedence() {
+        show(EditorState.Editing(ContactDraft()))
+        compose.onNodeWithText(label(R.string.contact_help)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.whatsapp_number_help)).assertDoesNotExist()
+        field(R.string.hint_exact_name).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.contact_help)).assertExists()
+        field(R.string.whatsapp_number_label).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.contact_help)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.whatsapp_number_help)).assertExists()
+        compose.runOnIdle { state.value = state.value.copy(error = R.string.whatsapp_number_invalid) }
+        compose.onNodeWithText(label(R.string.whatsapp_number_help)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.whatsapp_number_invalid)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun conflictRevealsPopulatedGroupsWithoutChangingTheDraft() {
         val draft = ContactDraft(
             exactName = "Synthetic", languageVariations = "Moonlight", relationship = "Sibling",
@@ -85,12 +96,12 @@ class ContactEditorUiTest {
     fun repairNeedsIndependentReplacementAndPronunciationReview() {
         val draft = ContactDraft(exactName = "Synthetic", languageVariations = "Moonlight", reviewVariations = false)
         show(EditorState.Editing(draft, repairSource = "Synthetic original", replacementConfirmed = false))
-        button(R.string.btn_save).performScrollTo().assertIsNotEnabled()
+        button(R.string.btn_save).assertIsDisplayed().assertIsNotEnabled()
         button(R.string.editor_pronunciation).performScrollTo().performClick()
         field(R.string.hint_language_variations).assertDoesNotExist()
         compose.onNodeWithText(label(R.string.replace_import_document))
             .performScrollTo().assertIsOff().performClick()
-        button(R.string.btn_save).performScrollTo().assertIsEnabled()
+        button(R.string.btn_save).assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { state.value = state.value.copy(error = R.string.review_required) }
         compose.onNodeWithText(label(R.string.review_required)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(label(R.string.review_pronunciations))

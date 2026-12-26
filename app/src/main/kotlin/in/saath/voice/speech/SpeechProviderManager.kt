@@ -61,6 +61,9 @@ object SpeechProviderManager {
             try {
                 selected.startListening(object : SpeechResultListener {
                     override fun onReadyForSpeech() = listener.onReadyForSpeech()
+                    override fun onInputLevel(level: Float) {
+                        if (active === selected && backend.state.value == state) listener.onInputLevel(level)
+                    }
                     override fun onSpeechStarted() = listener.onSpeechStarted()
                     override fun onTranscribing() = listener.onTranscribing()
                     override fun onResult(result: String) = finish { listener.onResult(result) }

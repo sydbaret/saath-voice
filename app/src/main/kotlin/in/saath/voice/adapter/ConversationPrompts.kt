@@ -43,8 +43,9 @@ internal class ConversationPrompts(private val strings: Context, private val con
         }
         return PromptOptions(
             revision, draft.availableActions(),
-            choices.map { ContactChoice(it.id, displayName(it), it.whatsAppNumber) },
+            choices.map { ContactChoice(it.id, displayName(it), it.whatsAppNumber, it.portrait) },
             number = draft.person?.whatsAppNumber,
+            portrait = draft.person?.portrait,
             person = draft.person?.let(::displayName),
             action = draft.action,
             multipleMatches = draft.question == Conversation.Question.CHOICE

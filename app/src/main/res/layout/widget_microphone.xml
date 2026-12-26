@@ -9,7 +9,7 @@
         android:layout_height="match_parent"
         android:gravity="center"
         android:text="@string/widget_label"
-        android:textSize="14sp"
+        android:textSize="16sp"
         android:textStyle="bold"
         android:textColor="@android:color/white"
         android:contentDescription="@string/widget_description"

@@ -55,6 +55,12 @@ public class SaarasSpeechRecognizer implements SpeechRecognizer {
                 if (submitted == null && turn == generation && currentListener != null) listener.onReadyForSpeech();
             }
 
+            @Override public void onInputLevel(float level) {
+                if (submitted == null && turn == generation && currentListener != null && isAvailable()) {
+                    listener.onInputLevel(level);
+                }
+            }
+
             @Override public void onSpeechStarted() {
                 if (submitted == null && turn == generation && currentListener != null) listener.onSpeechStarted();
             }

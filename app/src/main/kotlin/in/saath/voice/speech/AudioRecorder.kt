@@ -15,6 +15,7 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
+import kotlin.math.log10
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ import kotlinx.coroutines.withContext
 class AudioRecorder(context: Context, private val config: SpeechConfiguration) {
     interface Callback {
         fun onReadyForSpeech()
+        fun onInputLevel(level: Float) {}
         fun onSpeechStarted()
         fun onRecordingComplete(file: File)
         fun onFailure(error: SpeechFailure)
@@ -57,6 +59,9 @@ class AudioRecorder(context: Context, private val config: SpeechConfiguration) {
                     pending = output
                     capturePcm(output, config, { Microphone(app) }, onReadyForSpeech = {
                         withContext(Dispatchers.Main.immediate) { listener.onReadyForSpeech() }
+                    }, onInputLevel = { level ->
+                        // Dispatch as a child of this capture without blocking the audio reader on UI frames.
+                        launch(Dispatchers.Main.immediate) { listener.onInputLevel(level) }
                     }) {
                         withContext(Dispatchers.Main.immediate) { listener.onSpeechStarted() }
                     }
@@ -132,12 +137,14 @@ internal suspend fun capturePcm(
     open: () -> PcmInput,
     now: () -> Long = SystemClock::elapsedRealtime,
     onReadyForSpeech: suspend () -> Unit = {},
+    onInputLevel: (Float) -> Unit = {},
     onSpeechStarted: suspend () -> Unit
 ) = microphoneOwner.withLock {
     val duration = config.maxDurationMs.coerceIn(1_000, 30_000)
     val pause = config.maxPauseMs.coerceIn(250, 2_000)
     val threshold = config.silenceThreshold
     val samples = ShortArray(FRAME)
+    val meter = InputMeter(onInputLevel)
     val bytes = ByteBuffer.allocate(FRAME * 2).order(ByteOrder.LITTLE_ENDIAN)
     val pcm = bytes.asShortBuffer()
     var remaining = sampleLimit(RATE, duration)
@@ -170,11 +177,32 @@ internal suspend fun capturePcm(
                     if (previous == null) onSpeechStarted()
                     lastSpeech = at
                 } else if (previous != null && at - previous >= pause) break
+                meter.update(samples, count)
             }
             if (lastSpeech == null) throw SpeechException(SpeechFailure.NO_SPEECH)
             val size = (wav.length() - 44).toInt()
             wav.seek(0)
             wav.write(wavHeader(RATE, size))
+        }
+    }
+}
+
+// Non-blocking reads can be very short. Combine them into 50 ms RMS windows, independent
+// of the speech detector. Map -54 to -12 dBFS to the visible range of the waveform.
+private class InputMeter(private val report: (Float) -> Unit) {
+    private var energy = 0L
+    private var length = 0
+
+    fun update(samples: ShortArray, count: Int) {
+        for (index in 0 until count) {
+            val value = samples[index].toInt()
+            energy += value * value
+            if (++length == FRAME) {
+                val db = 10 * log10(energy / (FRAME * 32768.0 * 32768.0))
+                report(((db + 54) / 42).toFloat().coerceIn(0f, 1f))
+                length = 0
+                energy = 0L
+            }
         }
     }
 }

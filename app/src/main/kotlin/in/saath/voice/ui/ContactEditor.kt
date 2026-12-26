@@ -6,14 +6,20 @@ import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,8 +30,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -71,12 +80,14 @@ class TeachAnotherNameActivity : AppCompatActivity() {
         }
         render {
             val state by model.state.collectAsStateWithLifecycle()
+            val level = model.inputLevel.collectAsStateWithLifecycle()
             EditorScreen(
                 state = state, title = R.string.btn_teach,
                 back = ::finish, retry = model::reload, save = model::save
             ) { editing ->
                 NicknameForm(
                     state = editing, change = model::change,
+                    inputLevel = { level.value },
                     add = { if (model.state.value === editing) model.addNickname(it) },
                     speak = {
                         if (resumed && canInteract() && model.state.value === editing && model.requestSpeech(test = it)) {
@@ -124,7 +135,22 @@ internal fun EditorScreen(
     save: () -> Unit,
     content: @Composable ColumnScope.(EditorState.Editing) -> Unit
 ) {
-    Page(modifier, title, back) {
+    if (state is EditorState.Editing && state.recording) {
+        Column(
+            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SaathSize.gutter),
+            verticalArrangement = Arrangement.Center
+        ) { content(state) }
+        return
+    }
+    val footer: (@Composable () -> Unit)? = if (state is EditorState.Editing && !state.stale) ({
+        val focus = LocalFocusManager.current
+        PrimaryAction(
+            label = stringResource(if (state.saving) R.string.saving else R.string.btn_save),
+            onClick = { focus.clearFocus(); save() },
+            enabled = state.editable && state.replacementConfirmed != false
+        )
+    }) else null
+    Page(modifier, title, back, footer) {
         when (state) {
             EditorState.Saved -> LaunchedEffect(Unit) { back() }
             EditorState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -135,14 +161,7 @@ internal fun EditorScreen(
                     return@Page
                 }
                 content(state)
-                if (state.recording) return@Page
                 if (state.error == R.string.save_failed) EditorError(R.string.save_failed)
-                val focus = LocalFocusManager.current
-                PrimaryAction(
-                    label = stringResource(if (state.saving) R.string.saving else R.string.btn_save),
-                    onClick = { focus.clearFocus(); save() },
-                    enabled = state.editable && state.replacementConfirmed != false
-                )
             }
         }
     }
@@ -164,8 +183,6 @@ internal fun ContactForm(
     var pronunciation by rememberSaveable { mutableStateOf(draft.reviewVariations == false) }
     var aliases by rememberSaveable { mutableStateOf(draft.newNickname.isNotEmpty()) }
     var privacy by rememberSaveable { mutableStateOf(false) }
-    var nameFocused by remember { mutableStateOf(false) }
-    var phoneFocused by remember { mutableStateOf(false) }
     // A conflict can come from any taught term. Show the candidate fields without
     // attributing it to a particular one or duplicating the directory's validation.
     LaunchedEffect(state.error) {
@@ -179,56 +196,53 @@ internal fun ContactForm(
             }
         }
     }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.medium)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.gutter)) {
+        PortraitPicker(draft.portrait, state.editable) { change(draft.copy(portrait = it)) }
         state.repairSource?.let { source ->
             Text(stringResource(R.string.repair_instructions))
             SelectionContainer { Text(source, style = MaterialTheme.typography.bodyMedium) }
         }
         if (state.error == R.string.nickname_conflict) EditorError(R.string.nickname_conflict)
-        EditorField(
-            label = R.string.hint_exact_name, value = draft.exactName, enabled = state.editable,
-            modifier = Modifier.onFocusChanged { nameFocused = it.isFocused },
-            next = true, invalid = state.error == R.string.err_exact_name_required
-        ) { change(draft.copy(exactName = it)) }
-        if (state.error == R.string.err_exact_name_required) EditorError(state.error)
-
-        val phoneError = state.error?.takeIf {
-            it == R.string.whatsapp_number_invalid || it == R.string.whatsapp_number_taken
+        Column(verticalArrangement = Arrangement.spacedBy(SaathSize.regular)) {
+            EditorField(
+                R.string.hint_exact_name, draft.exactName, state.editable, next = true,
+                help = R.string.contact_help, error = state.error?.takeIf { it == R.string.err_exact_name_required }
+            ) { change(draft.copy(exactName = it)) }
+            EditorField(
+                R.string.whatsapp_number_label, draft.whatsAppNumber, state.editable, phone = true,
+                help = R.string.whatsapp_number_help, error = state.error?.takeIf {
+                    it == R.string.whatsapp_number_invalid || it == R.string.whatsapp_number_taken
+                }
+            ) { change(draft.copy(whatsAppNumber = it)) }
         }
-        EditorField(
-            label = R.string.whatsapp_number_label, value = draft.whatsAppNumber, enabled = state.editable,
-            modifier = Modifier.onFocusChanged { phoneFocused = it.isFocused },
-            phone = true, invalid = phoneError != null
-        ) { change(draft.copy(whatsAppNumber = it)) }
-        if (phoneError != null) EditorError(phoneError)
-
-        Disclosure(stringResource(R.string.editor_pronunciation), pronunciation, { pronunciation = !pronunciation }) {
-            EditorField(R.string.hint_spoken_name, draft.spokenName, state.editable, next = true) {
-                change(draft.copy(spokenName = it))
-            }
-            EditorField(R.string.hint_hindi_pron, draft.hindi, state.editable, next = true) {
-                change(draft.copy(hindi = it))
-            }
-            EditorField(R.string.hint_bengali_pron, draft.bengali, state.editable, next = true) {
-                change(draft.copy(bengali = it))
-            }
-            EditorField(R.string.hint_language_variations, draft.languageVariations, state.editable) {
-                change(draft.copy(languageVariations = it))
-            }
-            EditorHelp(R.string.pronunciation_help)
-            if (state.error == R.string.review_required) EditorError(state.error)
-            draft.reviewVariations?.let { reviewed ->
-                ReviewCheck(R.string.review_pronunciations, reviewed, state.editable) {
-                    change(draft.copy(reviewVariations = it))
+        Column {
+            Disclosure(stringResource(R.string.editor_pronunciation), pronunciation, { pronunciation = !pronunciation }) {
+                EditorField(R.string.hint_spoken_name, draft.spokenName, state.editable, next = true) {
+                    change(draft.copy(spokenName = it))
+                }
+                EditorField(R.string.hint_hindi_pron, draft.hindi, state.editable, next = true) {
+                    change(draft.copy(hindi = it))
+                }
+                EditorField(R.string.hint_bengali_pron, draft.bengali, state.editable, next = true) {
+                    change(draft.copy(bengali = it))
+                }
+                EditorField(
+                    R.string.hint_language_variations, draft.languageVariations, state.editable,
+                    help = R.string.pronunciation_help, error = state.error?.takeIf { it == R.string.review_required }
+                ) { change(draft.copy(languageVariations = it)) }
+                draft.reviewVariations?.let { reviewed ->
+                    ReviewCheck(R.string.review_pronunciations, reviewed, state.editable) {
+                        change(draft.copy(reviewVariations = it))
+                    }
                 }
             }
-        }
-        Relationship(state, change)
-        Disclosure(stringResource(R.string.nicknames), aliases, { aliases = !aliases }) {
-            NicknameFields(state, change, add)
-        }
-        Disclosure(stringResource(R.string.editor_privacy), privacy, { privacy = !privacy }) {
-            EditorHelp(R.string.contact_storage_notice)
+            Relationship(state, change)
+            Disclosure(stringResource(R.string.nicknames), aliases, { aliases = !aliases }) {
+                NicknameFields(state, change, add)
+            }
+            Disclosure(stringResource(R.string.editor_privacy), privacy, { privacy = !privacy }) {
+                EditorHelp(R.string.contact_storage_notice)
+            }
         }
         state.replacementConfirmed?.let { confirmed ->
             ReviewCheck(R.string.replace_import_document, confirmed, state.editable, replace)
@@ -256,7 +270,7 @@ private fun Relationship(state: EditorState.Editing, change: (ContactDraft) -> U
         if (state.error == R.string.nickname_conflict && draft.relationship.isNotEmpty()) expanded = true
     }
     Disclosure(stringResource(R.string.editor_relationship), expanded, { expanded = !expanded }) {
-        EditorField(R.string.relationship_label, draft.relationship, state.editable) {
+        EditorField(R.string.relationship_label, draft.relationship, state.editable, help = R.string.editor_relationship_help) {
             change(draft.copy(relationship = it))
         }
     }
@@ -270,18 +284,21 @@ internal fun NicknameForm(
     add: (String) -> Unit,
     speak: (Boolean) -> Unit,
     cancel: () -> Unit,
-    permissions: () -> Unit = {}
+    permissions: () -> Unit = {},
+    inputLevel: () -> Float = { 0f }
 ) {
     val draft = state.draft
     val pending = state.speech
     if (pending is NicknameSpeech.Active) {
-        NicknameListening(pending, cancel)
+        NicknameListening(pending, cancel, inputLevel)
         return
     }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.regular)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SaathSize.medium)) {
-            PersonAvatar(draft.exactName)
-            Text(draft.exactName, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.gutter)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val ending = draft.whatsAppNumber.takeIf(String::isNotEmpty)?.let {
+                stringResource(R.string.whatsapp_number_ending, it.takeLast(4))
+            }
+            Identity(draft.exactName, ending, draft.portrait)
         }
         when (val error = state.error) {
             R.string.widget_permission_missing, R.string.str_microphone_required -> {
@@ -297,10 +314,12 @@ internal fun NicknameForm(
             Text(
                 stringResource(if (pending.match) R.string.nickname_match else R.string.nickname_no_match, pending.text),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                color = if (pending.match) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                color = if (pending.match) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
             )
         }
-        NicknameFields(state, change, add, speak)
+        Column(verticalArrangement = Arrangement.spacedBy(SaathSize.small)) {
+            NicknameFields(state, change, add, speak)
+        }
         Relationship(state, change)
         if (pending is NicknameSpeech.Review) {
             DecisionDialog(
@@ -321,37 +340,41 @@ private fun NicknameFields(
     val draft = state.draft
     val focus = LocalFocusManager.current
     val enabled = state.editable
-    EditorField(R.string.nickname_label, draft.newNickname, enabled, invalid = state.error == R.string.nickname_required) {
-        change(draft.copy(newNickname = it))
-    }
-    if (state.error == R.string.nickname_required) EditorError(state.error)
+    EditorField(
+        R.string.nickname_label, draft.newNickname, enabled,
+        error = state.error?.takeIf { it == R.string.nickname_required }
+    ) { change(draft.copy(newNickname = it)) }
     val button = Modifier.heightIn(min = SaathSize.touch)
-    val canAdd = enabled && draft.newNickname.isNotBlank()
-    Row(horizontalArrangement = Arrangement.spacedBy(SaathSize.small)) {
-        FilledTonalButton(
-            enabled = canAdd, modifier = if (canAdd) button.pressFeedback() else button,
+    if (draft.newNickname.isNotBlank()) {
+        TextButton(
+            enabled = enabled, modifier = button.pressFeedback(),
             onClick = { focus.clearFocus(); add(draft.newNickname) }
-        ) { Text(stringResource(R.string.nickname_add)) }
-        if (speak != null) {
-            TextButton(
-                enabled = enabled, modifier = if (enabled) button.pressFeedback() else button,
-                onClick = { focus.clearFocus(); speak(false) }
-            ) {
-                HomeGlyph(HomeAction.Speak, Modifier.size(SaathSize.icon))
-                Spacer(Modifier.width(SaathSize.small))
-                Text(stringResource(R.string.nickname_speak))
-            }
+        ) {
+            Icon(Icons.Default.Add, null)
+            Spacer(Modifier.width(SaathSize.small))
+            Text(stringResource(R.string.nickname_add))
+        }
+    } else if (speak != null) {
+        TextButton(
+            enabled = enabled, modifier = button.pressFeedback(),
+            onClick = { focus.clearFocus(); speak(false) }
+        ) {
+            HomeGlyph(HomeAction.Speak)
+            Spacer(Modifier.width(SaathSize.small))
+            Text(stringResource(R.string.nickname_speak))
         }
     }
     var removing by remember(draft) { mutableStateOf<String?>(null) }
     draft.nicknames.forEach { nickname ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(nickname, Modifier.weight(1f))
-            val label = stringResource(R.string.remove_named, nickname, draft.exactName)
-            TextButton(
+            IconButton(
                 enabled = enabled, onClick = { removing = nickname },
-                modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback().semantics { contentDescription = label }
-            ) { Text(stringResource(R.string.remove_nickname)) }
+                modifier = Modifier.size(SaathSize.touch).pressFeedback()
+            ) {
+                Icon(Icons.Default.Close, stringResource(R.string.remove_named, nickname, draft.exactName),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
     removing?.let { nickname ->
@@ -365,30 +388,37 @@ private fun NicknameFields(
         TextButton(
             enabled = enabled, modifier = if (enabled) button.pressFeedback() else button,
             onClick = { focus.clearFocus(); speak(true) }
-        ) { Text(stringResource(R.string.nickname_test)) }
+        ) {
+            HomeGlyph(HomeAction.Speak)
+            Spacer(Modifier.width(SaathSize.small))
+            Text(stringResource(R.string.nickname_test))
+        }
     }
 }
 
 @Composable
-private fun NicknameListening(pending: NicknameSpeech.Active, cancel: () -> Unit) {
-    val target = remember { BringIntoViewRequester() }
+private fun NicknameListening(pending: NicknameSpeech.Active, cancel: () -> Unit, inputLevel: () -> Float) {
+    BackHandler(onBack = cancel)
+    val listening = pending == NicknameSpeech.Listening
     Column(
         Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(SaathSize.regular)
+        verticalArrangement = Arrangement.spacedBy(SaathSize.gutter)
     ) {
-        if (pending == NicknameSpeech.Listening) ListeningCue()
-        else LinearProgressIndicator(Modifier.fillMaxWidth())
+        VoiceWave(Modifier.widthIn(max = 264.dp).fillMaxWidth().height(132.dp), listening, inputLevel)
         Text(
             stringResource(when (pending) {
                 NicknameSpeech.Starting -> R.string.ui_loading
                 NicknameSpeech.Listening -> R.string.voice_state_listening
                 NicknameSpeech.Transcribing -> R.string.transcribing
             }),
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleLarge
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            color = if (listening) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center
         )
-        PrimaryAction(stringResource(R.string.voice_stop_label), cancel, Modifier.bringIntoViewRequester(target))
+        TextButton(onClick = cancel, modifier = Modifier.heightIn(min = SaathSize.action).pressFeedback()) {
+            Text(stringResource(R.string.voice_stop_label), style = MaterialTheme.typography.titleMedium)
+        }
     }
-    LaunchedEffect(pending) { target.bringIntoView() }
 }
 
 @Composable
@@ -396,19 +426,26 @@ private fun EditorField(
     label: Int,
     value: String,
     enabled: Boolean,
-    modifier: Modifier = Modifier,
-    invalid: Boolean = false,
+    help: Int? = null,
+    error: Int? = null,
     phone: Boolean = false,
     next: Boolean = false,
     update: (String) -> Unit
 ) {
-    SaathField(
-        value, update, label, modifier, enabled = enabled, isError = invalid,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (phone) KeyboardType.Phone else KeyboardType.Text,
-            imeAction = if (next) ImeAction.Next else ImeAction.Done
+    var focused by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(SaathSize.tiny)) {
+        SaathField(
+            value, update, label, Modifier.onFocusChanged { focused = it.hasFocus },
+            enabled = enabled, isError = error != null,
+            keyboardOptions = KeyboardOptions(
+                capitalization = if (phone) KeyboardCapitalization.None else KeyboardCapitalization.Words,
+                keyboardType = if (phone) KeyboardType.Phone else KeyboardType.Text,
+                imeAction = if (next) ImeAction.Next else ImeAction.Done
+            )
         )
-    )
+        if (error != null) EditorError(error)
+        else if (focused && help != null) EditorHelp(help)
+    }
 }
 
 @Composable

@@ -20,4 +20,5 @@
     <string name="permission_recovery">Allow microphone access in app settings to speak to Saath.</string>
     <string name="review_more">See more</string>
     <string name="review_top">Top</string>
+    <string name="permission_title">Microphone access</string>
 </resources>

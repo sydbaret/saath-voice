@@ -2,9 +2,9 @@ package `in`.saath.voice.ui
 
 import `in`.saath.voice.R
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +27,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val uiModule = module {
-    viewModel { HomeViewModel(get(), get(), get(), get(), get()) }
+    viewModel { HomeViewModel(get(), get(), get(), get()) }
     viewModel { ContactsViewModel(get()) }
     viewModel {
         val saved = get<SavedStateHandle>()
@@ -38,19 +38,18 @@ val uiModule = module {
 }
 
 internal fun AppCompatActivity.render(screen: @Composable () -> Unit) {
-    enableEdgeToEdge()
+    val clear = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+    enableEdgeToEdge(statusBarStyle = clear, navigationBarStyle = clear)
     setContent { SaathTheme(content = screen) }
 }
 
 @Composable
 internal fun PageHeader(modifier: Modifier = Modifier, title: Int, back: () -> Unit) {
     Row(
-        modifier.fillMaxWidth().padding(SaathSize.small),
+        modifier.fillMaxWidth().padding(SaathSize.medium),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FilledIconButton(onClick = back, modifier = Modifier.size(SaathSize.touch).pressFeedback(),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface)) {
+        IconButton(onClick = back, modifier = Modifier.size(SaathSize.touch).pressFeedback()) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ui_back))
         }
         Text(stringResource(title), Modifier.padding(start = SaathSize.medium).semantics { heading() },
@@ -63,6 +62,7 @@ internal fun Page(
     modifier: Modifier = Modifier,
     title: Int,
     back: () -> Unit,
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     // In a short window the keyboard needs the header's space too. Keep the same
@@ -74,20 +74,23 @@ internal fun Page(
     val scroll = Modifier.verticalScroll(rememberScrollState())
     Column(if (scrollHeader) modifier.then(scroll) else modifier) {
         PageHeader(title = title, back = back)
+        val body = if (scrollHeader) Modifier else Modifier.weight(1f).then(scroll)
         Column(
-            Modifier.fillMaxWidth().then(if (scrollHeader) Modifier else scroll).padding(SaathSize.gutter),
-            verticalArrangement = Arrangement.spacedBy(SaathSize.regular), content = content
+            Modifier.fillMaxWidth().then(body).padding(SaathSize.gutter),
+            verticalArrangement = Arrangement.spacedBy(SaathSize.regular),
+            content = content
         )
+        if (footer != null) Box(Modifier.fillMaxWidth().padding(horizontal = SaathSize.gutter)
+            .padding(top = SaathSize.small, bottom = SaathSize.regular)) { footer() }
     }
 }
 
 @Composable
 internal fun Notice(modifier: Modifier = Modifier, message: Int, retry: () -> Unit) {
     Column(
-        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.medium)
-            .padding(SaathSize.regular), verticalArrangement = Arrangement.spacedBy(SaathSize.small)
+        modifier.fillMaxWidth().padding(vertical = SaathSize.regular), verticalArrangement = Arrangement.spacedBy(SaathSize.small)
     ) {
-        Text(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onErrorContainer)
+        Text(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
         Button(onClick = retry, modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback()) { Text(stringResource(R.string.ui_retry)) }
     }
 }

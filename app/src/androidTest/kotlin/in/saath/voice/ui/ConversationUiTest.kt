@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -125,9 +126,10 @@ class ConversationUiTest {
             SaathTheme { VoiceInteractionPanel(panel = panel) { events.add(it) } }
         }
         compose.waitForIdle()
-        fun tap(text: String) = compose.onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
+        fun tap(text: String) = compose.onNode((hasText(text) or hasContentDescription(text)) and hasClickAction()).performScrollTo().performClick()
         tap("2. Beta")
-        labels.take(2).forEach { tap(it) }
+        tap(labels.first())
+        compose.onNode(hasContentDescription(labels[1]) and hasClickAction()).assertIsDisplayed().performClick()
         // Stop is fixed in the dialog footer, outside the scrollable choices.
         compose.onNode(hasText(labels.last()) and hasClickAction()).assertIsDisplayed().performClick()
         compose.runOnIdle {
@@ -145,7 +147,8 @@ class ConversationUiTest {
         ))
         val panel = mutableStateOf(first)
         val app = InstrumentationRegistry.getInstrumentation().targetContext
-        fun button(id: Int) = compose.onNode(hasText(app.getString(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        fun button(id: Int) = compose.onNode((hasText(app.getString(id)) or hasContentDescription(app.getString(id)))
+            and hasClickAction() and hasAnyAncestor(isDialog()))
         compose.setContent { SaathTheme { VoiceInteractionPanel(panel = panel.value) { events.add(it) } } }
         compose.onNode(hasText("Spoken prompt")).assertDoesNotExist()
         compose.onNode(hasText("First")).assertIsDisplayed()
@@ -227,6 +230,18 @@ class ConversationUiTest {
         button(R.string.review_more).assertIsDisplayed()
         button(R.string.btn_cancel).performClick()
         compose.runOnIdle { assertEquals(listOf(HomeEvent.Stop), events) }
+    }
+
+    @Test fun photoHandoffIncludesOnlyTheChosenImageAndReadAccess() {
+        val image = "content://fixture/chosen.png".toUri()
+        val intent = photoIntent(image)
+        assertEquals(Intent.ACTION_SEND, intent.action)
+        assertEquals("com.whatsapp", intent.`package`)
+        assertEquals("image/*", intent.type)
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
+        assertEquals(1, intent.clipData!!.itemCount)
+        assertEquals(image, intent.clipData!!.getItemAt(0).uri)
+        assertEquals(setOf(Intent.EXTRA_STREAM), intent.extras!!.keySet())
     }
 
     @Test fun actualAndroidIntentIsCapturedWithoutLaunchingAnyPackage() {

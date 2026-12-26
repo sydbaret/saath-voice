@@ -59,6 +59,34 @@ class AudioRecorderTest {
         assertEquals(-700, ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN).getShort(44 + 119 * 2).toInt())
     }
 
+    @Test fun meterCombinesShortReadsIntoFiftyMillisecondWindowsWithoutUsingStaleSamples() = runBlocking {
+        var offset = 0
+        val mic = Input { samples, _ ->
+            // 1 s of input, with deliberate leftovers and reads crossing window boundaries.
+            samples.fill(Short.MAX_VALUE)
+            repeat(250) { index ->
+                samples[index] = when (offset++ / 800) {
+                    0 -> 0
+                    1 -> -450
+                    2 -> Short.MIN_VALUE
+                    else -> 0
+                }
+            }
+            250
+        }
+        val levels = mutableListOf<Float>()
+        val config = configuration()
+        Mockito.`when`(config.maxDurationMs).thenReturn(1000)
+        var starts = 0
+        capturePcm(temporary.newFile(), config, { mic }, { 0L }, onInputLevel = levels::add) { starts++ }
+        assertEquals(1, starts)
+        assertEquals(20, levels.size)
+        assertEquals(0f, levels[0])
+        assertTrue(levels[1] in 0.3f..0.5f)
+        assertEquals(1f, levels[2])
+        assertTrue(levels.drop(3).all { it == 0f })
+    }
+
     @Test fun noSpeechOrLostPermissionClosesTheRecorderWithoutReportingAnAnswer() = runBlocking {
         var clock = 0L
         val silent = Input { _, limit -> clock += 500; limit }

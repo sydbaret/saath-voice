@@ -48,12 +48,50 @@ class PreferencesUiTest {
         compose.setContent {
             SaathTheme { LanguageScreen(selected = selected.value, back = {}, choose = { selected.value = it }) }
         }
-        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-            .assertCountEquals(2)
+        val choices = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        val names = listOf("English", "हिन्दी", "বাংলা", "ಕನ್ನಡ", "தமிழ்", "తెలుగు", "ଓଡ଼ିଆ", "മലയാളം", "ਪੰਜਾਬੀ", "অসমীয়া")
+        choices.assertCountEquals(names.size)
+        names.forEachIndexed { index, name ->
+            choices[index].performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                .assertTextEquals(name).assertIsEnabled()
+        }
         button(R.string.language_hi).assertIsSelected()
         tap(R.string.language_bn)
         button(R.string.language_bn).assertIsSelected()
         button(R.string.language_hi).assertIsNotSelected()
+    }
+
+    @Test fun voiceDisclosureAndActionsFollowTheActiveProvider() {
+        compose.setContent { Preferences() }
+        text(R.string.voice_explanation).performScrollTo().assertIsDisplayed()
+        button(R.string.use_android).assertDoesNotExist()
+        text(R.string.sarvam_privacy).assertDoesNotExist()
+        compose.runOnIdle {
+            backend.value = BackendState(provider = "saaras", connected = true, paired = true, generation = 1)
+        }
+        text(R.string.voice_explanation).assertDoesNotExist()
+        text(R.string.sarvam_privacy).performScrollTo().assertIsDisplayed()
+        button(R.string.setup_sarvam).assertDoesNotExist()
+        tap(R.string.btn_disconnect)
+        compose.runOnIdle { assertEquals(listOf("android"), actions) }
+    }
+
+    @Test fun failedPairingShowsSpecificRecoveryEvenWhenAndroidIsStillAvailable() {
+        compose.setContent { Preferences() }
+        val messages = mapOf(
+            BridgeIssue.CERTIFICATE to R.string.bridge_certificate_error,
+            BridgeIssue.UNREACHABLE to R.string.connection_failed,
+            BridgeIssue.INCOMPATIBLE to R.string.bridge_old,
+            BridgeIssue.UNCONFIGURED to R.string.bridge_missing,
+            BridgeIssue.CODE to R.string.bridge_code_error
+        )
+        messages.forEach { (issue, message) ->
+            compose.runOnIdle { backend.value = BackendState(issue = issue) }
+            text(message).performScrollTo().assertIsDisplayed()
+            text(R.string.voice_provider_android).assertExists()
+            button(R.string.use_android).assertDoesNotExist()
+        }
+        compose.runOnIdle { assertEquals(emptyList<String>(), actions) }
     }
 
     @Test fun expiredSpeechStaysPausedUntilAnExplicitChoice() {

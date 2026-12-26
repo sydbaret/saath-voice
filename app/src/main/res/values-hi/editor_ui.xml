@@ -1,6 +1,7 @@
 <resources>
     <string name="editor_pronunciation">नाम का उच्चारण</string>
     <string name="editor_relationship">रिश्ता</string>
+    <string name="editor_relationship_help">जैसे माँ या दादाजी।</string>
     <string name="editor_privacy">जानकारी और गोपनीयता</string>
     <string name="editor_review_nickname">%2$s का दूसरा नाम “%1$s” जोड़ें?</string>
     <string name="editor_remove_nickname">%2$s के दूसरे नामों से “%1$s” हटाएँ?</string>

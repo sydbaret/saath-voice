@@ -3,7 +3,10 @@ package `in`.saath.voice.ui
 import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,9 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +41,12 @@ import `in`.saath.voice.domain.Contact
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class ContactListActivity : AppCompatActivity() {
+    companion object {
+        const val PICK_CONTACT = "pickContact"
+        const val CHANGE_RECIPIENT = "changeRecipient"
+        const val PERSON_ID = "personId"
+    }
+
     private val model: ContactsViewModel by viewModel()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +54,11 @@ class ContactListActivity : AppCompatActivity() {
         render {
             val state by model.state.collectAsStateWithLifecycle()
             ContactsScreen(
+                changingRecipient = intent.getBooleanExtra(CHANGE_RECIPIENT, false),
+                pick = if (!intent.getBooleanExtra(PICK_CONTACT, false)) null else { person ->
+                    setResult(RESULT_OK, Intent().putExtra(PERSON_ID, person.id))
+                    finish()
+                },
                 state = state, back = ::finish, retry = model::load, search = model::search,
                 requestRemoval = model::requestRemoval, confirmRemoval = model::confirmRemoval,
                 recover = model::recover, repair = { key ->
@@ -80,11 +91,13 @@ internal fun ContactsScreen(
     edit: (Contact?) -> Unit,
     teach: (Contact) -> Unit,
     requestRemoval: (Removal?) -> Unit,
-    confirmRemoval: () -> Unit
+    confirmRemoval: () -> Unit,
+    changingRecipient: Boolean = false,
+    pick: ((Contact) -> Unit)? = null
 ) {
     Column(modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PageHeader(Modifier.weight(1f), title = R.string.title_contact_list, back = back)
+            PageHeader(Modifier.weight(1f), title = if (changingRecipient) R.string.pick_person else R.string.title_contact_list, back = back)
             if (state is ContactsState.Ready && state.contacts.isNotEmpty() && state.query.isBlank()) {
                 RemovalMenu(
                     description = stringResource(R.string.directory_more),
@@ -141,9 +154,9 @@ internal fun ContactsScreen(
                                 onClick = { edit(null) },
                                 modifier = Modifier.padding(vertical = SaathSize.small)
                                     .heightIn(min = SaathSize.touch).pressFeedback(),
-                                contentPadding = PaddingValues(horizontal = SaathSize.gutter)
+                                contentPadding = PaddingValues(horizontal = SaathSize.regular)
                             ) {
-                                HomeGlyph(HomeAction.Add, Modifier.size(SaathSize.routeIcon))
+                                HomeGlyph(HomeAction.Add, Modifier.size(28.dp))
                                 Spacer(Modifier.width(SaathSize.regular))
                                 Text(stringResource(R.string.btn_add_person), style = MaterialTheme.typography.titleMedium)
                             }
@@ -171,10 +184,10 @@ internal fun ContactsScreen(
                                 Modifier.padding(SaathSize.medium).semantics { liveRegion = LiveRegionMode.Polite })
                         }
                     }
-                    itemsIndexed(state.filtered) { _, contact ->
+                    items(state.filtered, key = { it.id }) { contact ->
                         val expanded = openId == contact.id
                         ContactRow(
-                            contact, expanded,
+                            contact, expanded, pick = pick,
                             toggle = {
                                 focus.clearFocus()
                                 openId = if (expanded) null else contact.id
@@ -198,7 +211,7 @@ private fun DirectorySearch(query: String, search: (String) -> Unit) {
     val focus = LocalFocusManager.current
     SaathField(
         value = query, onValueChange = search, label = R.string.search_hint,
-        modifier = Modifier.padding(horizontal = SaathSize.medium),
+        modifier = Modifier.padding(horizontal = SaathSize.regular),
         leadingIcon = { Icon(Icons.Default.Search, null) },
         trailingIcon = if (query.isEmpty()) null else {
             {
@@ -214,65 +227,70 @@ private fun DirectorySearch(query: String, search: (String) -> Unit) {
 
 @Composable
 private fun ContactRow(
-    contact: Contact, expanded: Boolean, toggle: () -> Unit,
+    contact: Contact, expanded: Boolean, pick: ((Contact) -> Unit)?, toggle: () -> Unit,
     edit: () -> Unit, teach: () -> Unit, delete: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = SaathSize.small, horizontal = SaathSize.medium),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    val name = contact.exactName
+    val state = stringResource(if (expanded) R.string.section_open else R.string.section_closed)
+    val editLabel = stringResource(R.string.edit_person, name)
+    val teachLabel = stringResource(R.string.teach_person, name)
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "Details")
+    Column(Modifier.fillMaxWidth().animateContentSize(tween(180))) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(SaathSize.small)
+            Modifier.fillMaxWidth()
+                .semantics { if (pick == null) stateDescription = state }
+                .clickable(role = Role.Button) { if (pick != null) pick(contact) else toggle() }
+                .padding(vertical = 14.dp).padding(start = SaathSize.regular, end = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            PersonAvatar(contact.exactName)
+            PersonAvatar(name, portrait = contact.portrait)
             Column(Modifier.weight(1f)) {
-                Text(contact.exactName, style = MaterialTheme.typography.titleLarge,
+                Text(name, style = MaterialTheme.typography.titleLarge,
                     maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-                val number = contact.whatsAppNumber
-                if (number != null) {
-                    Text(stringResource(R.string.whatsapp_number_ending, number.takeLast(4)),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                contact.whatsAppNumber?.let {
+                    val suffix = it.takeLast(4)
+                    val description = stringResource(R.string.whatsapp_number_ending, suffix)
+                    Text(stringResource(R.string.directory_suffix, suffix),
+                        Modifier.clearAndSetSemantics { contentDescription = description },
+                        style = MaterialTheme.typography.bodyMedium, color = SaathInk.subtle)
                 }
             }
-        }
-        IconButton(
-            modifier = Modifier.size(SaathSize.touch),
-            onClick = toggle
-        ) {
-            Icon(Icons.Default.KeyboardArrowDown, null,
-                Modifier.rotate(if (expanded) 180f else 0f),
-                tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-    if (expanded) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = SaathSize.medium),
-            horizontalArrangement = Arrangement.spacedBy(SaathSize.small)
-        ) {
-            TextButton(
-                onClick = edit,
-                modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback()
-            ) {
-                Icon(Icons.Default.Edit, null)
-                Spacer(Modifier.width(SaathSize.tiny))
-                Text(stringResource(R.string.btn_edit))
+            if (pick != null) {
+                IconButton(onClick = toggle, modifier = Modifier.size(48.dp).semantics { stateDescription = state }) {
+                    Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.contact_details, name),
+                        Modifier.rotate(rotation), tint = SaathInk.subtle)
+                }
+            } else {
+                Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(48.dp).padding(12.dp).rotate(rotation),
+                    tint = SaathInk.subtle)
             }
-            TextButton(
-                onClick = teach,
-                modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback()
-            ) { Text(stringResource(R.string.btn_teach)) }
-            TextButton(
-                onClick = delete,
-                modifier = Modifier.heightIn(min = SaathSize.touch).pressFeedback(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
-            ) {
-                Icon(Icons.Default.Delete, null)
-                Spacer(Modifier.width(SaathSize.tiny))
-                Text(stringResource(R.string.btn_delete))
+        }
+        if (expanded) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = SaathSize.regular),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Detail(R.string.editor_relationship, contact.relationships)
+                Detail(R.string.nicknames, contact.nicknamesList.joinToString(", "))
+                Detail(R.string.hint_spoken_name, contact.spokenName)
+                Detail(R.string.hint_hindi_pron, contact.hindiPronunciation)
+                Detail(R.string.hint_bengali_pron, contact.bengaliPronunciation)
+                Detail(R.string.hint_language_variations, contact.pronunciations.joinToString(", "))
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = edit, modifier = Modifier.heightIn(min = 48.dp)
+                        .semantics { contentDescription = editLabel }) {
+                        Icon(Icons.Default.Edit, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.btn_edit))
+                    }
+                    TextButton(onClick = teach, modifier = Modifier.heightIn(min = 48.dp)
+                        .semantics { contentDescription = teachLabel }) { Text(stringResource(R.string.btn_teach)) }
+                    RemovalMenu(
+                        description = stringResource(R.string.directory_more_person, name),
+                        label = stringResource(R.string.btn_delete), remove = delete,
+                        actionDescription = stringResource(R.string.delete_person, name)
+                    )
+                }
+                HorizontalDivider()
             }
         }
     }
@@ -305,7 +323,9 @@ private fun RemovalMenu(
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
-                modifier = Modifier.heightIn(min = SaathSize.touch),
+                modifier = Modifier.heightIn(min = SaathSize.touch).semantics {
+                    if (actionDescription != null) contentDescription = actionDescription
+                },
                 text = { Text(label, color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
                 onClick = { open = false; remove() }

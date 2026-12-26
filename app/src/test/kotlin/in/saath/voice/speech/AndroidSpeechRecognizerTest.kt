@@ -65,6 +65,28 @@ class AndroidSpeechRecognizerTest {
         verifyNoMoreInteractions(listener)
     }
 
+    @Test fun onlyLiveCaptureReportsFiniteBoundedMeterLevels() {
+        installService()
+        recognizer.startListening(listener)
+        shadowOf(Looper.getMainLooper()).idle()
+        val engine = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        engine.triggerOnRmsChanged(1f)
+        engine.triggerOnReadyForSpeech(Bundle())
+        engine.triggerOnRmsChanged(-2f)
+        engine.triggerOnRmsChanged(5f)
+        engine.triggerOnRmsChanged(13f)
+        engine.triggerOnRmsChanged(Float.NaN)
+        engine.triggerOnEndOfSpeech()
+        engine.triggerOnRmsChanged(3f)
+        recognizer.stop()
+        verify(listener).onReadyForSpeech()
+        verify(listener).onInputLevel(0f)
+        verify(listener).onInputLevel(.5f)
+        verify(listener).onInputLevel(1f)
+        verify(listener).onTranscribing()
+        verifyNoMoreInteractions(listener)
+    }
+
     @Test fun opposingAlternativesWeakConfidenceAndMissingResultsRequireAnotherAnswer() {
         installService()
         fun respond(words: ArrayList<String>, confidence: FloatArray? = null) {

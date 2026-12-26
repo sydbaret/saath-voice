@@ -3,12 +3,11 @@ package `in`.saath.voice.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
+import `in`.saath.voice.R
 import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.domain.ContactRepository
 import `in`.saath.voice.domain.Contact
-import `in`.saath.voice.domain.interaction.ContactNavigation
-import `in`.saath.voice.domain.interaction.ConfirmedNavigation
 import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.domain.interaction.PromptOptions
 import `in`.saath.voice.domain.interaction.ElapsedClock
@@ -32,7 +31,8 @@ internal enum class HomeDirectory { Loading, Empty, Saved, Failed }
 
 internal data class PhotoPreview(
     val person: Contact,
-    val uri: Uri? = null
+    val uri: Uri? = null,
+    val error: Int? = null
 )
 
 internal data class HomeState(
@@ -41,9 +41,7 @@ internal data class HomeState(
     val voice: VoicePanel? = null,
     val directory: HomeDirectory = HomeDirectory.Loading,
     val selectedPerson: Contact? = null,
-    val selectedAction: CommandType? = null,
-    val photoPreview: PhotoPreview? = null,
-    val contacts: List<Contact> = emptyList()
+    val photoPreview: PhotoPreview? = null
 )
 
 internal sealed interface VoicePanel {
@@ -93,11 +91,17 @@ internal class HomeViewModel(
     private val contacts: ContactRepository,
     backend: BackendConnectionManager,
     private val voice: VoiceInteractionManager,
-    private val navigation: ContactNavigation,
     private val clock: ElapsedClock = deviceClock
 ) : ViewModel(), VoiceInteractionManager.InteractionCallback {
     private val mutableState = MutableStateFlow(HomeState(languages.current, backend.state.value))
     val state = mutableState.asStateFlow()
+    private val input = MutableStateFlow(0f)
+    val inputLevel = input.asStateFlow()
+
+    override fun onInputLevel(level: Float) {
+        input.value = level
+    }
+
     private var permissionDeadline: Job? = null
     private var permissionExpires = 0L
     private var starting: Job? = null
@@ -123,6 +127,7 @@ internal class HomeViewModel(
     fun refreshLanguage() {
         languages.reconcile()
         val newLanguage = languages.current
+        if (newLanguage != state.value.language && state.value.voice != null) dismiss()
         mutableState.update { it.copy(language = newLanguage) }
         if (!voice.isIdle()) {
             voice.cancel()
@@ -136,16 +141,14 @@ internal class HomeViewModel(
         }
     }
 
-    suspend fun loadContacts() {
-        contacts.contacts.catch { /* ignore */ }.collect { people ->
-            mutableState.update { it.copy(contacts = people) }
-        }
+    private fun canStart() = permissionDeadline == null && state.value.run {
+        voice?.finished != false && selectedPerson == null && photoPreview == null
     }
 
     // This gate deliberately stays out of SavedStateHandle. A result redelivered after process
     // death must never open the microphone without a fresh user request.
     fun requestPermission(): Boolean {
-        if (permissionDeadline != null || state.value.voice?.finished == false) return false
+        if (!canStart()) return false
         permissionExpires = clock.nowMs() + PERMISSION_WINDOW_MS
         permissionDeadline = viewModelScope.launch {
             delay(PERMISSION_WINDOW_MS)
@@ -167,7 +170,7 @@ internal class HomeViewModel(
     }
 
     fun start(granted: Boolean) {
-        if (permissionDeadline != null || state.value.voice?.finished == false) return
+        if (!canStart()) return
         if (!granted) {
             show(VoicePanel.PermissionDenied)
             return
@@ -235,72 +238,79 @@ internal class HomeViewModel(
     }
 
     fun touchSelectPerson(personId: String) {
-        val person = contacts.loadAll().firstOrNull { it.id == personId }
-        mutableState.update { it.copy(selectedPerson = person) }
+        if (!canStart()) return
+        val person = contacts.loadAll().singleOrNull { it.id == personId } ?: return
+        mutableState.update { it.copy(selectedPerson = person, voice = null) }
     }
 
     fun touchSelectAction(action: CommandType) {
-        val options = PromptOptions(
-            revision = System.currentTimeMillis(),
-            person = state.value.selectedPerson?.exactName,
-            number = state.value.selectedPerson?.whatsAppNumber
-        )
-        show(VoicePanel.Confirm(
-            prompt = "Find the person in WhatsApp. Check their details before opening the chat.",
-            options = options
-        ))
+        val person = state.value.selectedPerson ?: return
+        if (state.value.photoPreview != null || state.value.voice != null) return
+        mutableState.update { it.copy(selectedPerson = null) }
+        voice.review(person, action)
     }
 
-    fun touchConfirm() {
-        if (state.value.selectedPerson == null || state.value.selectedAction == null) return
-        navigation.navigate(
-            ConfirmedNavigation(
-                action = state.value.selectedAction!!,
-                contact = state.value.selectedPerson!!,
-                stillCurrent = { true }
-            ),
-            { result ->
-                when {
-                    result.success -> show(VoicePanel.Success("Touched ${result.name}"))
-                    else -> show(VoicePanel.Error(result.name, Recovery.RETRY))
-                }
-            }
-        )
+    override fun onPhotoRecipient(person: Contact) {
+        input.value = 0f
+        mutableState.update { it.copy(selectedPerson = person, voice = null) }
     }
 
-    fun touchSelectPhoto(personId: String) {
-        val person = contacts.loadAll().firstOrNull { it.id == personId }
+    fun touchSelectPhoto(personId: String): Boolean {
+        val person = contacts.loadAll().singleOrNull { it.id == personId }
+        val previous = state.value.selectedPerson
+        if (previous != null && previous != person) {
+            touchCancel()
+            return false
+        }
         mutableState.update {
             it.copy(
                 selectedPerson = person,
-                photoPreview = person?.let { PhotoPreview(it, null) }
+                photoPreview = person?.let { PhotoPreview(it) }
             )
         }
+        return person != null
     }
 
     fun onPhotoPicked(uri: Uri) {
         mutableState.update {
-            it.copy(photoPreview = it.photoPreview?.copy(uri = uri))
+            it.copy(photoPreview = it.photoPreview?.copy(uri = uri, error = null))
         }
     }
 
+    fun changePhotoRecipient(id: String) {
+        val person = contacts.loadAll().singleOrNull { it.id == id } ?: return photoError(R.string.nav_changed)
+        mutableState.update {
+            val preview = it.photoPreview ?: return@update it
+            it.copy(selectedPerson = person, photoPreview = preview.copy(person = person, error = null))
+        }
+    }
+
+    fun photoError(message: Int) {
+        mutableState.update { it.copy(photoPreview = it.photoPreview?.copy(error = message)) }
+    }
+
+    fun currentPhoto(preview: PhotoPreview): Boolean =
+        state.value.photoPreview === preview && preview.uri != null &&
+            contacts.loadAll().singleOrNull { it.id == preview.person.id } == preview.person
+
     fun dismissPhotoPreview() {
         mutableState.update {
-            it.copy(photoPreview = null, selectedPerson = null, selectedAction = null)
+            it.copy(photoPreview = null, selectedPerson = null)
         }
     }
 
     fun touchCancel() {
-        mutableState.update {
-            it.copy(selectedPerson = null, selectedAction = null)
-        }
-        show(null)
+        if (state.value.photoPreview == null) mutableState.update { it.copy(selectedPerson = null) }
     }
+
     fun returned() {
         if (state.value.voice == VoicePanel.Acting) dismiss()
     }
 
-    private fun show(panel: VoicePanel?) = mutableState.update { it.copy(voice = panel) }
+    private fun show(panel: VoicePanel?) {
+        input.value = 0f
+        mutableState.update { it.copy(voice = panel) }
+    }
 
     override fun onQuestion(text: String, confirming: Boolean, options: PromptOptions) {
         show(if (confirming) VoicePanel.Confirm(text, options = options) else VoicePanel.Clarify(text, options = options))

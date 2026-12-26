@@ -54,15 +54,24 @@ public class AndroidSpeechRecognizer implements SpeechRecognizer {
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
         try {
             recognizer.setRecognitionListener(new RecognitionListener() {
+                private boolean metering;
+
                 @Override public void onReadyForSpeech(Bundle params) {
+                    metering = true;
                     if (lastRecognizer == recognizer) listener.onReadyForSpeech();
                 }
                 @Override public void onBeginningOfSpeech() {
+                    metering = true;
                     if (lastRecognizer == recognizer) listener.onSpeechStarted();
                 }
-                @Override public void onRmsChanged(float rmsDb) {}
+                @Override public void onRmsChanged(float rmsDb) {
+                    if (lastRecognizer != recognizer || !metering || !Float.isFinite(rmsDb)) return;
+                    // This is an engine-relative indication, not a calibrated sound pressure level.
+                    listener.onInputLevel(Math.min(1f, Math.max(0f, rmsDb / 10f)));
+                }
                 @Override public void onBufferReceived(byte[] buffer) {}
                 @Override public void onEndOfSpeech() {
+                    metering = false;
                     if (lastRecognizer == recognizer) listener.onTranscribing();
                 }
                 @Override public void onError(int error) {

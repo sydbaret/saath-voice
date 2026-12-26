@@ -73,11 +73,14 @@ class VoiceInteractionManager internal constructor(
             if (confirming) onConfirmation(text) else onIdentifyingContact(text)
         }
         fun onConfirmation(prompt: String)
+        fun onPhotoRecipient(person: Contact) {}
         fun onPerformingAction()
         fun onSuccess(result: String)
         fun onFailure(error: String)
         fun onCancelled()
         fun onReplyListening() {}
+        /** Visual feedback only, from 0 (quiet) to 1 (loud). Some engines omit levels. */
+        fun onInputLevel(level: Float) {}
         fun onTranscribing() {}
         fun onTapRequired(reason: String) {}
         fun onRecovery(reason: String, recovery: Recovery) = onFailure(reason)
@@ -86,6 +89,7 @@ class VoiceInteractionManager internal constructor(
     private enum class State { IDLE, LISTENING, RESOLVING, CLARIFYING, CONFIRMING, VERIFYING, NAVIGATING }
 
     private val turn = VoiceTurn(clock)
+    private var manual = false
     private var session: BackendState? = null
     private var replyPending: AtomicBoolean? = null
     // A pending file delivery must run even after cancellation so the file can be discarded.
@@ -152,6 +156,22 @@ class VoiceInteractionManager internal constructor(
         }
     }
 
+    /** Directory selections use the same approval and dispatch gates, without using speech. */
+    internal fun review(person: Contact, action: CommandType) {
+        if (state != State.IDLE || callback == null) return
+        val selection = Conversation(person = person)
+        if (action !in selection.availableActions()) return
+        recreateStrings()
+        manual = true
+        if (!owner.acquire(this)) return fail(strings.getString(SpeechFailure.BUSY.message))
+        val directory = commandParser.snapshot()
+        if (directory.singleOrNull { it.id == person.id } != person) return fail(strings.getString(R.string.nav_changed))
+        questionDirectory = directory
+        conversation = selection.withAction(action)
+        turn.start()
+        advance()
+    }
+
     private fun expire() {
         if (state == State.IDLE) return
         val message = when (state) {
@@ -162,7 +182,7 @@ class VoiceInteractionManager internal constructor(
     }
 
     fun providerChanged() {
-        if (state != State.IDLE && session != backend?.state?.value) {
+        if (!manual && state != State.IDLE && session != backend?.state?.value) {
             fail(strings.getString(SpeechFailure.DISCONNECTED.message), Recovery.SETTINGS)
         }
     }
@@ -172,6 +192,7 @@ class VoiceInteractionManager internal constructor(
         when {
             !turn.isLive() -> expire()
             !context.canInteract() -> fail(strings.getString(R.string.safety_locked))
+            manual -> return true
             session != backend?.state?.value -> providerChanged()
             !PermissionManager.hasRecordAudio(context) -> fail(strings.getString(R.string.str_microphone_required), Recovery.PERMISSIONS)
             else -> return true
@@ -215,6 +236,16 @@ class VoiceInteractionManager internal constructor(
 
                 override fun onReadyForSpeech() {
                     if (Looper.myLooper() == main.looper) showListening() else main.post { showListening() }
+                }
+
+                override fun onInputLevel(level: Float) {
+                    if (!level.isFinite()) return
+                    // A meter update must never start a reply or extend its deadline.
+                    main.post {
+                        if (token == step && ready && !transcribing && turn.isLive() && session == backend?.state?.value) {
+                            callback?.onInputLevel(level.coerceIn(0f, 1f))
+                        }
+                    }
                 }
 
                 override fun onSpeechStarted() {
@@ -366,7 +397,20 @@ class VoiceInteractionManager internal constructor(
 
     private fun advance() {
         retries = 0
-        if (conversation.person?.exactName?.isBlank() == true) return fail(strings.getString(R.string.nav_changed))
+        val person = conversation.person
+        if (person?.exactName?.isBlank() == true) return fail(strings.getString(R.string.nav_changed))
+        if (conversation.action == CommandType.CHOOSE_PHOTO && person != null) {
+            // A spoken name only brings up the person's actions. Choosing and sharing
+            // a photo each require an explicit tap after the voice turn has ended.
+            if (!current(step)) return
+            val directory = commandParser.snapshot()
+            if (directory !== questionDirectory || directory.singleOrNull { it.id == person.id } != person) {
+                return fail(strings.getString(R.string.nav_changed))
+            }
+            reset()
+            callback?.onPhotoRecipient(person)
+            return
+        }
         val text = prompts.question(conversation)
         if (conversation.question != Conversation.Question.CONFIRM) return clarify(text)
         clarifications = 0
@@ -415,7 +459,7 @@ class VoiceInteractionManager internal constructor(
         replyPending?.get() != true && current(step)
 
     fun repeatPrompt() {
-        if (!answering()) return
+        if (manual || !answering()) return
         endSpeech()
         prompt(question)
     }
@@ -450,15 +494,16 @@ class VoiceInteractionManager internal constructor(
 
     private fun prompt(text: String) {
         val token = ++step
-        if (!phase(config.timeoutMs + 1_000L)) return
+        if (!phase(if (manual) VoiceTurn.MAX_SESSION_MS else config.timeoutMs + 1_000L)) return
         val currentDirectory = commandParser.snapshot()
         if (questionDirectory != null && questionDirectory !== currentDirectory) return fail(strings.getString(R.string.nav_changed))
         questionDirectory = currentDirectory
         question = text
-        options = prompts.options(conversation, currentDirectory, token)
+        options = prompts.options(conversation, currentDirectory, token).copy(manual = manual)
         turn.beginPrompt(state == State.CONFIRMING)
+        if (manual) turn.tapOnly()
         callback?.onQuestion(text, state == State.CONFIRMING, options)
-        if (!current(token)) return
+        if (manual || !current(token)) return
         try {
             if (!synthesisProvider.isAvailable) return voiceFailed(strings.getString(SpeechFailure.PLAYBACK.message))
             synthesisProvider.synthesize(text, object : SpeechResultListener {
@@ -552,7 +597,7 @@ class VoiceInteractionManager internal constructor(
         // period may use the navigation budget after the intent has been dispatched.
         val confirmed = ConfirmedNavigation(request.action, contact) {
             step == token && state == State.NAVIGATING && conversation === request && turn.isLive() &&
-                session == backend?.state?.value && PermissionManager.hasRecordAudio(context) &&
+                (manual || (session == backend?.state?.value && PermissionManager.hasRecordAudio(context))) &&
                 directory === commandParser.snapshot() &&
                 (contact.whatsAppNumber == null || directory.count { it.whatsAppNumber == contact.whatsAppNumber } == 1)
         }
@@ -563,6 +608,7 @@ class VoiceInteractionManager internal constructor(
                     if (!current(token)) return@post
                     cancelNavigation = null
                     val message = strings.getString(result.message)
+                    if (manual && !result.success) return@post fail(message)
                     reset()
                     if (result.success) callback?.onSuccess(message) else callback?.onFailure(message)
                 }
@@ -593,8 +639,9 @@ class VoiceInteractionManager internal constructor(
     }
 
     private fun fail(reason: String, recovery: Recovery = Recovery.RETRY) {
+        val route = if (manual) Recovery.CONTACTS else recovery
         reset()
-        callback?.onRecovery(reason, recovery)
+        callback?.onRecovery(reason, route)
     }
 
     private fun endSpeech() {
@@ -602,6 +649,7 @@ class VoiceInteractionManager internal constructor(
         step++
         replyPending = null
         main.removeCallbacksAndMessages(null)
+        if (manual) return
         cleanup { speechRecognizer.stop() }
         cleanup { synthesisProvider.stop() }
         cleanup { audio.stop() }
@@ -628,7 +676,8 @@ class VoiceInteractionManager internal constructor(
         retries = 0
         clarifications = 0
         endSpeech()
-        cleanup { audio.release() }
+        if (!manual) cleanup { audio.release() }
+        manual = false
         cleanup { cancelNavigation?.run() }
         cancelNavigation = null
         owner.release(this)

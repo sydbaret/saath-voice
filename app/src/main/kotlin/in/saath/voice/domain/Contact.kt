@@ -15,7 +15,9 @@ data class Contact @JvmOverloads constructor(
     // Older rows and preference imports contain opaque text in this field.
     val variationsApproved: Boolean = false,
     // Only an explicitly reviewed international number belongs here. Never infer one from an alias.
-    val whatsAppNumber: String? = null
+    val whatsAppNumber: String? = null,
+    // Small local JPEG thumbnail, never sent to the speech service or WhatsApp.
+    val portrait: String? = null
 ) {
     val pronunciations = if (variationsApproved) splitTerms(languageVariations) else emptyList()
 

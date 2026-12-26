@@ -37,13 +37,15 @@ internal data class ContactDraft(
     val newNickname: String = "",
     val languageVariations: String = "",
     val reviewVariations: Boolean? = null,
-    val whatsAppNumber: String = ""
+    val whatsAppNumber: String = "",
+    val portrait: String? = null
 ) : Serializable
 
 private fun Contact.draft() = ContactDraft(
     exactName, spokenName, hindiPronunciation, bengaliPronunciation, relationships, nicknamesList, "", languageVariations,
     reviewVariations = false.takeIf { languageVariations.isNotBlank() && !variationsApproved },
-    whatsAppNumber = whatsAppNumber.orEmpty()
+    whatsAppNumber = whatsAppNumber.orEmpty(),
+    portrait = portrait
 )
 
 internal sealed interface EditorState {
@@ -85,6 +87,8 @@ internal class ContactEditorViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<EditorState>(EditorState.Loading)
     val state = mutableState.asStateFlow()
+    private val input = MutableStateFlow(0f)
+    val inputLevel = input.asStateFlow()
     private var original: Contact? = null
     private var legacy: Contact? = null
     private val repairKey = saved.get<String>(REPAIR_KEY)
@@ -174,7 +178,8 @@ internal class ContactEditorViewModel(
         nicknamesList = draft.nicknames,
         languageVariations = draft.languageVariations,
         variationsApproved = draft.languageVariations.isNotBlank() && draft.reviewVariations != false,
-        whatsAppNumber = draft.whatsAppNumber.ifEmpty { null }
+        whatsAppNumber = draft.whatsAppNumber.ifEmpty { null },
+        portrait = draft.portrait
     )
 
     private fun uniqueMatch(alias: String, draft: ContactDraft): Boolean {
@@ -273,13 +278,23 @@ internal class ContactEditorViewModel(
             override fun onReadyForSpeech() = progress(NicknameSpeech.Listening)
             override fun onSpeechStarted() = progress(NicknameSpeech.Listening)
             override fun onTranscribing() = progress(NicknameSpeech.Transcribing)
+            override fun onInputLevel(level: Float) {
+                if (!level.isFinite()) return
+                viewModelScope.launch {
+                    if (token == request && !finished && (state.value as? EditorState.Editing)?.speech == NicknameSpeech.Listening) {
+                        input.value = level.coerceIn(0f, 1f)
+                    }
+                }
+            }
             override fun onResult(result: String) = complete(result.trim(), null)
             override fun onError(error: String) = complete("", R.string.speech_failed)
             override fun onFailure(failure: SpeechFailure) = complete("", failure.message)
 
             private fun progress(value: NicknameSpeech.Active) {
                 viewModelScope.launch {
-                    if (token == request && !finished) edit { copy(speech = value) }
+                    if (token != request || finished) return@launch
+                    if (value == NicknameSpeech.Transcribing) input.value = 0f
+                    edit { if (speech == NicknameSpeech.Transcribing) this else copy(speech = value) }
                 }
             }
 
@@ -287,6 +302,7 @@ internal class ContactEditorViewModel(
                 viewModelScope.launch {
                     if (token != request || finished) return@launch
                     finished = true
+                    input.value = 0f
                     recognizer.stop()
                     deadline?.cancel()
                     val match = try {
@@ -325,6 +341,7 @@ internal class ContactEditorViewModel(
 
     fun cancelSpeech() {
         request++
+        input.value = 0f
         deadline?.cancel()
         testing = null
         recognizer.stop()

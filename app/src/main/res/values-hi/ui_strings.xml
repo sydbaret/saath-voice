@@ -8,10 +8,7 @@
     <string name="contact_help">नाम वैसा ही लिखें जैसा WhatsApp पर है।</string>
     <string name="delete_failed">हटा नहीं सके। फिर कोशिश करें।</string>
     <string name="listening_hint">नाम बोलें और बताएँ कि क्या करना है।</string>
-    <string name="home_first_add">जोड़ें</string>
-    <string name="home_add">नाम जोड़ें</string>
     <string name="home_paused">अभी सुन नहीं पा रहे हैं। सेटिंग्स खोलें</string>
-    <string name="home_question">किससे बात करनी है?</string>
     <string name="home_speak">बोलें</string>
     <string name="language_bn">বাংলা</string>
     <string name="language_hi">हिन्दी</string>
@@ -51,6 +48,5 @@
     <string name="transcribing">माइक बंद है। समझ रहे हैं…</string>
     <string name="repeat_question">सवाल फिर सुनें</string>
     <string name="open_whatsapp">WhatsApp खोलें</string>
-    <string name="home_empty">किसका नाम जोड़ें?</string>
     <string name="replace_import_document">इसमें कई संपर्क हो सकते हैं। मैंने बाकी संपर्क कॉपी कर लिए हैं। पुरानी जानकारी की जगह सिर्फ़ यह संपर्क सहेजें।</string>
 </resources>

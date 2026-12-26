@@ -63,7 +63,7 @@ class DirectoryUiTest {
         show(ContactsState.Ready(listOf(first, second)))
         compose.onNodeWithText("Second").assertDoesNotExist()
         compose.onNodeWithText(label(R.string.btn_delete)).assertDoesNotExist()
-        val row = hasText(name) and hasText(ending) and hasClickAction()
+        val row = hasText(name) and hasContentDescription(ending) and hasClickAction()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(row)
         compose.onNode(row).assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("Second").assertExists()

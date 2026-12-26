@@ -9,14 +9,17 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +39,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.saath.voice.R
@@ -109,30 +112,23 @@ internal fun LanguageScreen(
     choose: (Language) -> Unit
 ) {
     Page(modifier, R.string.choose_language, back) {
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(SaathSize.medium)) {
+        Column(Modifier.selectableGroup()) {
             Language.values().forEach { language ->
                 val active = selected == language
-                val colors = MaterialTheme.colorScheme
-                Surface(
-                    modifier = Modifier.pressFeedback(),
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (active) colors.primaryContainer else colors.surfaceContainerLow,
-                    contentColor = if (active) colors.onPrimaryContainer else colors.onSurface
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp).pressFeedback()
+                        .selectable(active, role = Role.RadioButton, onClick = { choose(language) })
+                        .padding(vertical = SaathSize.medium),
+                    horizontalArrangement = Arrangement.spacedBy(SaathSize.medium),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = SaathSize.touch)
-                            .selectable(active, role = Role.RadioButton, onClick = { choose(language) })
-                            .padding(SaathSize.gutter),
-                        horizontalArrangement = Arrangement.spacedBy(SaathSize.small),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Keep each choice readable in its own language even before the locale changes.
-                        val name = stringResource(language.label)
-                        Text(buildAnnotatedString {
-                            withStyle(SpanStyle(localeList = LocaleList(language.code))) { append(name) }
-                        }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        RadioButton(selected = active, onClick = null)
-                    }
+                    // Pass the language of each name to Android's text rendering and accessibility services.
+                    val name = stringResource(language.label)
+                    Text(buildAnnotatedString {
+                        withStyle(SpanStyle(localeList = LocaleList(language.code))) { append(name) }
+                    }, Modifier.weight(1f),
+                        style = if (active) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
+                    if (active) Icon(Icons.Default.Check, null, tint = SaathInk.deepGreen)
                 }
             }
         }
@@ -164,7 +160,7 @@ class SettingsActivity : AppCompatActivity() {
         render {
             val state = model.state.collectAsStateWithLifecycle().value
             // The connection can expire or change between drawing a control and handling its tap.
-            fun currentSession() = model.state.value.generation == state.generation
+            fun currentSession() = model.state.value == state
             SettingsScreen(
                 state = state, back = ::finish,
                 connect = { certificate, code -> if (currentSession()) model.connect(certificate, code) },
@@ -195,12 +191,15 @@ internal fun SettingsScreen(
     var showConsent by remember { mutableStateOf(false) }
     var privacy by rememberSaveable { mutableStateOf(false) }
     Page(modifier, R.string.btn_settings, back) {
-        SettingsGroup(R.string.btn_language) {
-            SettingsLink(label = language.label, onClick = chooseLanguage)
-        }
+        SettingsLink(R.string.btn_language, chooseLanguage, value = language.label)
+        HorizontalDivider()
         SettingsGroup(R.string.voice_provider_label) {
-            SpeechPreferences(state, connect, disconnect, unpair)
+            // Discard open confirmations, pending file reads and codes when the session changes.
+            key(state.generation) {
+                SpeechPreferences(state, connect, disconnect, unpair)
+            }
         }
+        HorizontalDivider()
         SettingsGroup(R.string.settings_accessibility) {
             SettingsLink(
                 label = R.string.accessibility_open,
@@ -208,8 +207,12 @@ internal fun SettingsScreen(
                 detail = R.string.accessibility_optional
             )
         }
+        HorizontalDivider()
         SettingsGroup(R.string.settings_privacy) {
             SettingsLink(label = R.string.btn_find_contact, onClick = contacts)
+            Disclosure(stringResource(R.string.privacy_details), privacy, { privacy = !privacy }) {
+                Explanation(R.string.contact_storage_notice, reveal = true)
+            }
         }
     }
     if (showConsent) {
@@ -230,35 +233,31 @@ internal fun SettingsScreen(
 
 @Composable
 private fun SettingsGroup(title: Int, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.small)) {
+    Column(Modifier.fillMaxWidth()) {
         Text(
-            stringResource(title), Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleMedium
+            stringResource(title), Modifier.padding(top = SaathSize.tiny).semantics { heading() },
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         content()
     }
 }
 
 @Composable
-private fun SettingsLink(label: Int, onClick: () -> Unit, detail: Int? = null) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().pressFeedback().semantics { role = Role.Button },
-        shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow
+private fun SettingsLink(label: Int, onClick: () -> Unit, value: Int? = null, detail: Int? = null) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = SaathSize.action).pressFeedback()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = SaathSize.medium),
+        horizontalArrangement = Arrangement.spacedBy(SaathSize.small),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            Modifier.heightIn(min = SaathSize.action)
-                .padding(horizontal = SaathSize.regular, vertical = SaathSize.medium),
-            horizontalArrangement = Arrangement.spacedBy(SaathSize.small),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SaathSize.tiny)) {
-                Text(stringResource(label), style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary)
-                if (detail != null) Explanation(detail)
-            }
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SaathSize.tiny)) {
+            Text(stringResource(label), style = MaterialTheme.typography.titleMedium)
+            if (detail != null) Explanation(detail)
         }
+        if (value != null) Text(stringResource(value), Modifier.weight(1f), textAlign = TextAlign.End,
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -281,27 +280,44 @@ private fun SpeechPreferences(
     unpair: () -> Unit
 ) {
     val providerName = stringResource(state.providerName)
-    Row(
-        Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(SaathSize.small)
+    val issue = when (state.issue) {
+        BridgeIssue.UNREACHABLE -> R.string.connection_failed
+        BridgeIssue.INCOMPATIBLE -> R.string.bridge_old
+        BridgeIssue.UNCONFIGURED -> R.string.bridge_missing
+        BridgeIssue.CERTIFICATE -> R.string.bridge_certificate_error
+        BridgeIssue.CODE -> R.string.bridge_code_error
+        BridgeIssue.EXPIRED -> R.string.bridge_expired
+        null -> null
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = SaathSize.medium),
+        verticalArrangement = Arrangement.spacedBy(SaathSize.tiny)
     ) {
-        HomeGlyph(HomeAction.Speak, Modifier.size(SaathSize.icon))
-        Text(
-            if (state.connected) stringResource(R.string.voice_connected, providerName) else providerName,
-            style = MaterialTheme.typography.labelLarge
-        )
+        Row(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SaathSize.small)
+        ) {
+            Text(
+                if (state.connected) stringResource(R.string.voice_connected, providerName) else providerName,
+                Modifier.weight(1f), style = MaterialTheme.typography.titleMedium
+            )
+            if (state.speechReady) Icon(Icons.Default.Check, null, tint = SaathInk.deepGreen)
+        }
+        if (state.speechReady) Explanation(if (state.connected) R.string.sarvam_privacy else R.string.voice_explanation)
+        if (issue != null) {
+            Text(stringResource(issue), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
     }
-    if (state.failed && !state.speechReady) {
-        Text(stringResource(R.string.connection_failed),
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
-    }
-    Explanation(R.string.voice_explanation)
     if (state.connected || state.connecting) {
         PreferenceButton(R.string.btn_disconnect, disconnect)
     } else {
-        PrimaryAction(stringResource(R.string.use_android), disconnect)
-        var disclosureExpanded by remember { mutableStateOf(false) }
+        var disclosureExpanded by rememberSaveable { mutableStateOf(false) }
+        if (!state.speechReady) {
+            if (disclosureExpanded) PreferenceButton(R.string.use_android, disconnect)
+            else PrimaryAction(stringResource(R.string.use_android), disconnect)
+        }
         Disclosure(stringResource(R.string.setup_sarvam), disclosureExpanded, { disclosureExpanded = !disclosureExpanded }) {
             Explanation(R.string.sarvam_privacy, reveal = true)
             PairingForm(remembered = state.paired, connect = connect)
@@ -334,7 +350,7 @@ private fun PreferenceButton(label: Int, onClick: () -> Unit, enabled: Boolean =
     val button = Modifier.fillMaxWidth().heightIn(min = SaathSize.touch)
     OutlinedButton(
         onClick = onClick, enabled = enabled,
-        shape = MaterialTheme.shapes.medium,
+        shape = CircleShape,
         modifier = if (enabled) button.pressFeedback() else button
     ) {
         Text(stringResource(label), textAlign = TextAlign.Center)
@@ -409,7 +425,7 @@ internal fun PairingForm(
         }
     }
     fun canPair() = !picking && !reading && !invalid && (certificate != null || remembered) && code.length == 8
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(SaathSize.small)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SaathSize.medium)) {
         val status = when {
             reading -> R.string.bridge_reading
             invalid -> R.string.bridge_certificate_error
