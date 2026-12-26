@@ -2,17 +2,18 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/white"
-    android:padding="12dp">
+    android:padding="2dp">
 
     <TextView
         android:id="@+id/widget_mic_button"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"
-        android:text="@string/widget_label_hi"
-        android:textSize="28sp"
+        android:text="@string/widget_label"
+        android:textSize="14sp"
         android:textStyle="bold"
+        android:textColor="@android:color/white"
+        android:contentDescription="@string/widget_description"
         android:background="@drawable/widget_button_background"
         android:clickable="true"
         android:focusable="true" />

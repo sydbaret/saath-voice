@@ -1,0 +1,39 @@
+<resources>
+    <string name="accessibility_explanation">To find someone in WhatsApp, enable Saath in accessibility settings. After you confirm, Saath reads and interacts with the visible WhatsApp screen.</string>
+    <string name="accessibility_heading">WhatsApp access</string>
+    <string name="accessibility_open">Open accessibility settings</string>
+    <string name="choose_language">Choose your language</string>
+    <string name="connect_sarvam">Connect to Sarvam</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connection_failed">Could not connect. Check the USB connection and the Saath bridge.</string>
+    <string name="contact_help">Enter the name exactly as it appears in WhatsApp. The other fields are optional.</string>
+    <string name="delete_failed">Could not delete. Please try again.</string>
+    <string name="home_example">Try saying “%s”</string>
+    <string name="home_question">Who would you like to reach?</string>
+    <string name="home_speak">Tap to speak</string>
+    <string name="language_bn">বাংলা</string>
+    <string name="language_hi">हिन्दी</string>
+    <string name="load_failed">Could not load your contacts.</string>
+    <string name="nickname_add">Add nickname</string>
+    <string name="nickname_conflict">That name is already in use. Try a different nickname.</string>
+    <string name="nickname_label">New nickname</string>
+    <string name="nickname_match">“%s” matches a nickname.</string>
+    <string name="nickname_no_match">“%s” did not match a nickname.</string>
+    <string name="nickname_required">Enter a nickname.</string>
+    <string name="nickname_speak">Say a nickname</string>
+    <string name="nickname_test">Test recognition</string>
+    <string name="nicknames">Nicknames</string>
+    <string name="no_match">No matching contacts.</string>
+    <string name="relationship_label">Relationship</string>
+    <string name="remove_nickname">Remove</string>
+    <string name="save_failed">Could not save. Please try again.</string>
+    <string name="saving">Saving…</string>
+    <string name="search_hint">Search by name or nickname</string>
+    <string name="speech_failed">Voice input is unavailable. Please try again.</string>
+    <string name="ui_back">Back</string>
+    <string name="ui_close">Close</string>
+    <string name="ui_loading">Getting ready…</string>
+    <string name="ui_retry">Try again</string>
+    <string name="home_command_hi" translatable="false">माया की चैट खोलो</string>
+    <string name="home_command_bn" translatable="false">মায়াকে খুঁজে দাও</string>
+</resources>

@@ -1,13 +1,15 @@
 package in.saath.voice.accessibility;
 import android.os.Handler;
 import android.content.Context;
-import in.saath.voice.contact.Contact;
-import in.saath.voice.search.SearchResultNode;
+import in.saath.voice.domain.Contact;
+import in.saath.voice.domain.command.CommandType;
+import in.saath.voice.domain.interaction.NavigationResult;
+import in.saath.voice.domain.search.SearchResultNode;
 import in.saath.voice.search.SyntheticNode;
-import in.saath.voice.search.WhatsAppSearchResult;
-import in.saath.voice.search.SearchResultType;
-import in.saath.voice.config.SpeechConfiguration;
-import org.junit.Before;
+import android.os.Looper;
+import java.util.concurrent.TimeUnit;
+import kotlin.Unit;
+import static org.robolectric.Shadows.shadowOf;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -16,20 +18,31 @@ import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
 import java.util.List;
 import static org.junit.Assert.*;
-import org.robolectric.shadows.ShadowLooper;
+
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28)
+@Config(sdk = 34, qualifiers = "hi")
 public class WhatsAppNavigationFSMTest {
-    @Before
-    public void setUpConfig() {
-        SpeechConfiguration.getInstance(ApplicationProvider.getApplicationContext());
+    private final List<NavigationResult> finished = new ArrayList<>();
+
+    private WhatsAppNavigationFSM request(FakeNavigator navigator, Contact contact, CommandType action) {
+        return new WhatsAppNavigationFSM(navigator, contact.getExactName(), action,
+            new Handler(Looper.getMainLooper()), 500, result -> {
+                finished.add(result);
+                return Unit.INSTANCE;
+            });
     }
+
+    private String feedback(WhatsAppNavigationFSM fsm) {
+        Context context = ApplicationProvider.getApplicationContext();
+        return context.getString(fsm.getResult().getMessage());
+    }
+
     @Test
     public void successfulNavigation_completesWithCorrectFeedback() {
         Contact contact = new Contact("Rishu", "Rishu", "", "");
-        FakeNavigator navigator = new FakeNavigator(null, ApplicationProvider.getApplicationContext());
-        WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, contact, null, ApplicationProvider.getApplicationContext());
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = request(navigator, contact, CommandType.OPEN_CHAT);
         fsm.start();
         assertEquals(WhatsAppNavigationFSM.NavigationState.OPENING_WHATSAPP, fsm.getState());
         fsm.onWhatsAppLoaded();
@@ -39,18 +52,19 @@ public class WhatsAppNavigationFSMTest {
         );
         fsm.onSearchResultsReceived(results);
         fsm.onChatOpened();
-        fsm.onVerificationComplete(true);
+        assertTrue(navigator.verified);
+        assertTrue(navigator.videoCalls.isEmpty());
         assertEquals(WhatsAppNavigationFSM.NavigationState.COMPLETED, fsm.getState());
         assertTrue(navigator.openedApps.contains("com.whatsapp"));
         assertEquals("Rishu", navigator.searchedTexts.get(0));
         assertEquals(1, navigator.openedChats.size());
-        assertTrue(fsm.getFeedback().contains("सफलतापूर्वक"));
+        assertTrue(feedback(fsm).contains("सफलतापूर्वक"));
     }
     @Test
     public void wrongContactName_stopsAtManualSelection() {
         Contact contact = new Contact("Amit", "Amit", "", "");
-        FakeNavigator navigator = new FakeNavigator(null, ApplicationProvider.getApplicationContext());
-        WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, contact, null, ApplicationProvider.getApplicationContext());
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = request(navigator, contact, CommandType.OPEN_CHAT);
         fsm.start();
         fsm.onWhatsAppLoaded();
         fsm.onSearchControlFound();
@@ -59,13 +73,13 @@ public class WhatsAppNavigationFSMTest {
         );
         fsm.onSearchResultsReceived(results);
         assertEquals(WhatsAppNavigationFSM.NavigationState.MANUAL_SELECTION, fsm.getState());
-        assertTrue(fsm.getFeedback().contains("मिलान नहीं मिला"));
+        assertTrue(feedback(fsm).contains("मिलान नहीं मिला"));
     }
     @Test
     public void duplicateNames_stopsAtManualSelection() {
         Contact contact = new Contact("Rishu", "Rishu", "", "");
-        FakeNavigator navigator = new FakeNavigator(null, ApplicationProvider.getApplicationContext());
-        WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, contact, null, ApplicationProvider.getApplicationContext());
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = request(navigator, contact, CommandType.OPEN_CHAT);
         fsm.start();
         fsm.onWhatsAppLoaded();
         fsm.onSearchControlFound();
@@ -75,13 +89,13 @@ public class WhatsAppNavigationFSMTest {
         );
         fsm.onSearchResultsReceived(results);
         assertEquals(WhatsAppNavigationFSM.NavigationState.MANUAL_SELECTION, fsm.getState());
-        assertTrue(fsm.getFeedback().contains("पहचान निश्चित नहीं"));
+        assertTrue(feedback(fsm).contains("पहचान निश्चित नहीं"));
     }
     @Test
     public void cancelDuringOpening_setsCancelledAndDoesNotResume() {
         Contact contact = new Contact("Rishu", "Rishu", "", "");
-        FakeNavigator navigator = new FakeNavigator(null, ApplicationProvider.getApplicationContext());
-        WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, contact, null, ApplicationProvider.getApplicationContext());
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = request(navigator, contact, CommandType.OPEN_CHAT);
         fsm.start();
         fsm.cancel();
         assertEquals(WhatsAppNavigationFSM.NavigationState.CANCELLED, fsm.getState());
@@ -92,36 +106,98 @@ public class WhatsAppNavigationFSMTest {
     }
     @Test
     public void timeoutDuringOpening_setsCancelled() {
-        // Simulate timeout by invoking onTimeout directly
         Contact contact = new Contact("Rishu", "Rishu", "", "");
-        FakeNavigator navigator = new FakeNavigator(null, ApplicationProvider.getApplicationContext());
-        WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, contact, null, ApplicationProvider.getApplicationContext());
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = request(navigator, contact, CommandType.OPEN_CHAT);
         fsm.start();
-        // Manually trigger timeout logic via reflection-like helper not available;
-        // instead verify that after cancel state is CANCELLED.
-        fsm.cancel();
+        shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS);
+        assertTrue(fsm.isCancelled());
+        assertEquals(List.of(NavigationResult.TIMEOUT), finished);
         assertEquals(WhatsAppNavigationFSM.NavigationState.CANCELLED, fsm.getState());
     }
     @Test
     public void appSwitching_timeoutCancelsNavigation() {
         Contact contact = new Contact("Rishu", "Rishu", "", "");
-        FakeNavigator navigator = new FakeNavigator(null, ApplicationProvider.getApplicationContext());
-        WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, contact, null, ApplicationProvider.getApplicationContext());
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = request(navigator, contact, CommandType.OPEN_CHAT);
         fsm.start();
-        // Simulate long delay by not calling onWhatsAppLoaded;
-        // cancel simulates timeout effect
-        fsm.cancel();
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        fsm.onWhatsAppLoaded();
+        fsm.onSearchControlFound();
+        assertTrue(navigator.searchedTexts.isEmpty());
         assertEquals(WhatsAppNavigationFSM.NavigationState.CANCELLED, fsm.getState());
     }
     @Test
     public void cancelledRequestCannotResumeAutomatically() {
         Contact contact = new Contact("Rishu", "Rishu", "", "");
-        FakeNavigator navigator = new FakeNavigator(null, ApplicationProvider.getApplicationContext());
-        WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, contact, null, ApplicationProvider.getApplicationContext());
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = request(navigator, contact, CommandType.OPEN_CHAT);
         fsm.start();
         fsm.cancel();
         assertFalse(fsm.getState() == WhatsAppNavigationFSM.NavigationState.IDLE);
         fsm.start();
         assertEquals(WhatsAppNavigationFSM.NavigationState.CANCELLED, fsm.getState());
+    }
+
+    private WhatsAppNavigationFSM videoRequest(FakeNavigator navigator) {
+        Contact contact = new Contact("Rishu", "Rishu", "", "");
+        WhatsAppNavigationFSM fsm = request(navigator, contact, CommandType.VIDEO_CALL);
+        fsm.start();
+        fsm.onWhatsAppLoaded();
+        fsm.onSearchControlFound();
+        fsm.onSearchResultsReceived(List.of(
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false)
+        ));
+        assertTrue(navigator.videoCalls.isEmpty());
+        return fsm;
+    }
+
+    @Test
+    public void verifiedChat_requestsVideoCallOnlyOnce() {
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = videoRequest(navigator);
+        fsm.onChatOpened();
+        fsm.onChatOpened();
+        fsm.cancel();
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        assertEquals(List.of(true), navigator.videoCalls);
+        assertEquals(List.of(NavigationResult.CALL_REQUESTED), finished);
+    }
+
+    @Test
+    public void changedConversation_cannotPlaceACall() {
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = videoRequest(navigator);
+        navigator.titleMatches = false;
+        fsm.onChatOpened();
+        assertTrue(navigator.videoCalls.isEmpty());
+        assertEquals(List.of(NavigationResult.CHANGED), finished);
+    }
+
+    @Test
+    public void changedAfterVerification_cannotPlaceACall() {
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = videoRequest(navigator);
+        navigator.stillMatches = false;
+        fsm.onChatOpened();
+        assertTrue(navigator.videoCalls.isEmpty());
+        assertEquals(List.of(NavigationResult.CHANGED), finished);
+    }
+
+    @Test
+    public void noOutOfOrderEventsOrOtherApps() {
+        FakeNavigator navigator = new FakeNavigator();
+        WhatsAppNavigationFSM fsm = request(navigator, new Contact("Rishu", "", "", ""), CommandType.CALL);
+        fsm.start();
+        fsm.onChatOpened();
+        assertFalse(navigator.verified);
+        fsm.onWhatsAppLoaded();
+        fsm.onSearchControlFound();
+        fsm.onSearchResultsReceived(List.of(
+            new SyntheticNode("android.widget.TextView", "Rishu", "WhatsApp", "", "other.package", true, false)
+        ));
+        assertTrue(navigator.openedChats.isEmpty());
+        assertTrue(navigator.videoCalls.isEmpty());
+        assertEquals(List.of(NavigationResult.AMBIGUOUS), finished);
     }
 }

@@ -1,0 +1,18 @@
+<resources>
+    <string name="nav_opened">Chat opened successfully.</string>
+    <string name="nav_call_requested">Call requested. Check WhatsApp for any additional confirmation.</string>
+    <string name="nav_disabled">Enable Saath in Accessibility settings to open WhatsApp contacts.</string>
+    <string name="nav_unavailable">Could not start WhatsApp. Check that it is installed and try again.</string>
+    <string name="nav_ambiguous">The contact is unclear. Please choose it yourself in WhatsApp.</string>
+    <string name="nav_no_match">No exact match was found. Please check the name in WhatsApp.</string>
+    <string name="nav_changed">The contact or screen could not be verified. Please check WhatsApp.</string>
+    <string name="nav_timeout">WhatsApp did not respond in time. Please try again.</string>
+    <string name="voice_no_response">I did not hear a clear answer. Please try again.</string>
+    <string name="voice_which_contact">Which contact?</string>
+    <string name="voice_repeat_request">Please repeat what you want to do and say the name.</string>
+    <string name="voice_confirm_call">Make a WhatsApp voice call to %s?</string>
+    <string name="voice_confirm_video">Make a WhatsApp video call to %s?</string>
+    <string name="voice_multiple_contacts">More than one person matches. Try their full name.</string>
+    <string name="voice_contact_missing">No saved contact matches. Check the name or add a contact.</string>
+    <string name="voice_engine_missing">No speech recognition service is available. Enable Android voice input or connect the speech server in Settings.</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="nav_opened">চ্যাট খুলেছে।</string>
+    <string name="nav_call_requested">কল করার অনুরোধ করা হয়েছে। WhatsApp-এ আর কোনো অনুমতি চাওয়া হচ্ছে কি না দেখুন।</string>
+    <string name="nav_disabled">WhatsApp-এ পরিচিতদের খুঁজতে অ্যাক্সেসিবিলিটি সেটিংসে Saath চালু করুন।</string>
+    <string name="nav_unavailable">WhatsApp খোলা যায়নি। এটি ইনস্টল করা আছে কি না দেখে আবার চেষ্টা করুন।</string>
+    <string name="nav_ambiguous">কাকে খুঁজছেন বোঝা গেল না। WhatsApp-এ নিজে বেছে নিন।</string>
+    <string name="nav_no_match">নাম ঠিক মিলল না। WhatsApp-এ নামটি দেখে নিন।</string>
+    <string name="nav_changed">ব্যক্তি বা স্ক্রিন যাচাই করা যায়নি। WhatsApp দেখে নিন।</string>
+    <string name="nav_timeout">WhatsApp সময়মতো সাড়া দেয়নি। আবার চেষ্টা করুন।</string>
+    <string name="voice_no_response">উত্তর স্পষ্ট শুনতে পাইনি। আবার চেষ্টা করুন।</string>
+    <string name="voice_which_contact">কার জন্য?</string>
+    <string name="voice_repeat_request">নামসহ আবার বলুন কী করতে চান।</string>
+    <string name="voice_confirm_call">আমি কি WhatsApp-এ %s-কে ভয়েস কল করব?</string>
+    <string name="voice_confirm_video">আমি কি WhatsApp-এ %s-কে ভিডিও কল করব?</string>
+    <string name="voice_multiple_contacts">এই নামে একাধিক পরিচিতি আছে। পুরো নাম বলুন।</string>
+    <string name="voice_contact_missing">কাউকে পাওয়া যায়নি। নাম যাচাই করুন অথবা নতুন পরিচিতি যোগ করুন।</string>
+    <string name="voice_engine_missing">কথা চেনার পরিষেবা পাওয়া যায়নি। Android ভয়েস ইনপুট চালু করুন অথবা সেটিংস থেকে স্পিচ সার্ভারের সঙ্গে সংযোগ করুন।</string>
+</resources>

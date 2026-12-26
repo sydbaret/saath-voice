@@ -1,0 +1,37 @@
+<resources>
+    <string name="accessibility_explanation">WhatsApp-এ পরিচিত খুঁজতে অ্যাক্সেসিবিলিটি সেটিংসে Saath চালু করুন। আপনার সম্মতি পেলে Saath WhatsApp-এর খোলা স্ক্রিন পড়ে সেখানে কাজ করে।</string>
+    <string name="accessibility_heading">WhatsApp ব্যবহারের অনুমতি</string>
+    <string name="accessibility_open">অ্যাক্সেসিবিলিটি সেটিংস খুলুন</string>
+    <string name="choose_language">আপনার ভাষা বেছে নিন</string>
+    <string name="connect_sarvam">Sarvam-এ সংযোগ করুন</string>
+    <string name="connecting">সংযোগ করা হচ্ছে…</string>
+    <string name="connection_failed">সংযোগ করা যায়নি। USB কেবল ও Saath ব্রিজ পরীক্ষা করুন।</string>
+    <string name="contact_help">WhatsApp-এ যেভাবে নামটি দেখায় ঠিক সেভাবে লিখুন। বাকি তথ্য ঐচ্ছিক।</string>
+    <string name="delete_failed">মুছতে পারিনি। আবার চেষ্টা করুন।</string>
+    <string name="home_example">বলে দেখুন “%s”</string>
+    <string name="home_question">কার সঙ্গে কথা বলবেন?</string>
+    <string name="home_speak">কথা বলতে চাপুন</string>
+    <string name="language_bn">বাংলা</string>
+    <string name="language_hi">हिन्दी</string>
+    <string name="load_failed">পরিচিতদের তালিকা খোলা যায়নি।</string>
+    <string name="nickname_add">ডাকনাম যোগ করুন</string>
+    <string name="nickname_conflict">এই নামটি আগেই আছে। অন্য ডাকনাম দিন।</string>
+    <string name="nickname_label">নতুন ডাকনাম</string>
+    <string name="nickname_match">“%s” ডাকনামটি মিলেছে।</string>
+    <string name="nickname_no_match">“%s” কোনও ডাকনামের সঙ্গে মেলেনি।</string>
+    <string name="nickname_required">একটি ডাকনাম লিখুন।</string>
+    <string name="nickname_speak">ডাকনাম বলুন</string>
+    <string name="nickname_test">বলে পরীক্ষা করুন</string>
+    <string name="nicknames">ডাকনাম</string>
+    <string name="no_match">কোনও পরিচিত মেলেনি।</string>
+    <string name="relationship_label">সম্পর্ক</string>
+    <string name="remove_nickname">সরান</string>
+    <string name="save_failed">সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="saving">সেভ করা হচ্ছে…</string>
+    <string name="search_hint">নাম বা ডাকনাম দিয়ে খুঁজুন</string>
+    <string name="speech_failed">এখন কথা শোনা যাচ্ছে না। আবার চেষ্টা করুন।</string>
+    <string name="ui_back">ফিরে যান</string>
+    <string name="ui_close">বন্ধ করুন</string>
+    <string name="ui_loading">প্রস্তুত হচ্ছি…</string>
+    <string name="ui_retry">আবার চেষ্টা করুন</string>
+</resources>

@@ -1,22 +1,20 @@
 package in.saath.voice.speech;
 
 import java.io.File;
+import java.util.concurrent.CompletableFuture;
+import android.os.Looper;
+import org.mockito.ArgumentCaptor;
+import static org.robolectric.Shadows.shadowOf;
 import androidx.test.core.app.ApplicationProvider;
 import in.saath.voice.config.SpeechConfiguration;
 import in.saath.voice.language.LanguageManager;
 import android.content.Context;
-import android.content.ContextWrapper;
-import android.content.SharedPreferences;
 import in.saath.voice.backend.BackendClient;
-import in.saath.voice.permission.PermissionManager;
-import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
-import org.robolectric.RuntimeEnvironment;
-import org.mockito.Mockito;
 import static org.mockito.Mockito.*;
 import static org.junit.Assert.*;
 
@@ -24,40 +22,17 @@ import static org.junit.Assert.*;
 @Config(sdk = 34)
 public class SaarasSpeechRecognizerTest {
     private SaarasSpeechRecognizer recognizer;
-    private Context mockContext;
+    private Context app;
     private BackendClient mockBackendClient;
     private AudioRecorder mockAudioRecorder;
 
     @Before
     public void setUp() {
-        SharedPreferences.Editor mockEditor = mock(SharedPreferences.Editor.class);
-        when(mockEditor.putString(anyString(), anyString())).thenReturn(mockEditor);
-        when(mockEditor.putInt(anyString(), anyInt())).thenReturn(mockEditor);
-        when(mockEditor.putLong(anyString(), anyLong())).thenReturn(mockEditor);
-        when(mockEditor.putBoolean(anyString(), anyBoolean())).thenReturn(mockEditor);
-        when(mockEditor.remove(anyString())).thenReturn(mockEditor);
-        when(mockEditor.clear()).thenReturn(mockEditor);
-        doNothing().when(mockEditor).apply();
-        when(mockEditor.commit()).thenReturn(true);
-
-        SharedPreferences mockPrefs = mock(SharedPreferences.class);
-        when(mockPrefs.getString(anyString(), anyString())).thenReturn("");
-        when(mockPrefs.getInt(anyString(), anyInt())).thenReturn(0);
-        when(mockPrefs.getBoolean(anyString(), anyBoolean())).thenReturn(false);
-        when(mockPrefs.contains(anyString())).thenReturn(false);
-        when(mockPrefs.edit()).thenReturn(mockEditor);
-        doNothing().when(mockPrefs).registerOnSharedPreferenceChangeListener(any());
-        doNothing().when(mockPrefs).unregisterOnSharedPreferenceChangeListener(any());
-
-        SpeechConfiguration.getInstance(ApplicationProvider.getApplicationContext());
-
-        mockContext = mock(Context.class);
-        when(mockContext.getApplicationContext()).thenReturn(mockContext);
-        when(mockContext.getSharedPreferences(anyString(), anyInt())).thenReturn(mockPrefs);
-
+        app = ApplicationProvider.getApplicationContext();
+        SpeechConfiguration config = new SpeechConfiguration(app);
         mockBackendClient = mock(BackendClient.class);
         mockAudioRecorder = mock(AudioRecorder.class);
-        recognizer = new SaarasSpeechRecognizer(mockContext, mockBackendClient, mockAudioRecorder);
+        recognizer = new SaarasSpeechRecognizer(config, mockBackendClient, mockAudioRecorder);
     }
 
     @Test
@@ -133,11 +108,55 @@ public class SaarasSpeechRecognizerTest {
 
     @Test
     public void speechProviderManager_selectsSaaras() {
-        in.saath.voice.config.SpeechConfiguration config = in.saath.voice.config.SpeechConfiguration.getInstance(mockContext);
+        SpeechConfiguration config = new SpeechConfiguration(ApplicationProvider.getApplicationContext());
         config.setRecognitionProvider("saaras");
         LanguageManager mockLangManager = mock(LanguageManager.class);
         when(mockLangManager.getCurrentCode()).thenReturn("hi");
-        SpeechRecognizer provider = SpeechProviderManager.selectRecognitionProvider(mockContext, mockLangManager, config, mockBackendClient, mockAudioRecorder);
+        SpeechRecognizer provider = SpeechProviderManager.selectRecognitionProvider(app, mockLangManager, config, mockBackendClient, mockAudioRecorder);
         assertTrue(provider instanceof SaarasSpeechRecognizer);
+    }
+
+    @Test
+    public void recordingIsSubmittedInSelectedLanguageAndDeletedAfterUse() throws Exception {
+        File wav = File.createTempFile("recording", ".wav", app.getCacheDir());
+        java.nio.file.Files.write(wav.toPath(), new byte[] {1, 2});
+        SpeechResultListener listener = mock(SpeechResultListener.class);
+        recognizer.setLanguage("bn-IN");
+        recognizer.startListening(listener);
+        ArgumentCaptor<AudioRecorder.Callback> callback = ArgumentCaptor.forClass(AudioRecorder.Callback.class);
+        verify(mockAudioRecorder).setCallback(callback.capture());
+        when(mockBackendClient.speechToTextMultipart(wav, "bn-IN", "saaras:v4", "transcribe"))
+            .thenReturn(CompletableFuture.completedFuture("{\"transcript\": \"খুলে দাও\"}"));
+        callback.getValue().onRecordingComplete(wav);
+        shadowOf(Looper.getMainLooper()).idle();
+        verify(listener).onResult("খুলে দাও");
+        assertFalse(wav.exists());
+    }
+
+    @Test
+    public void cancellationStopsUploadDeletesClipAndSuppressesLateCallbacks() throws Exception {
+        File wav = File.createTempFile("recording", ".wav", app.getCacheDir());
+        java.nio.file.Files.write(wav.toPath(), new byte[] {1, 2});
+        CompletableFuture<String> request = new CompletableFuture<>();
+        when(mockBackendClient.speechToTextMultipart(eq(wav), anyString(), anyString(), anyString())).thenReturn(request);
+        SpeechResultListener listener = mock(SpeechResultListener.class);
+        recognizer.startListening(listener);
+        ArgumentCaptor<AudioRecorder.Callback> callback = ArgumentCaptor.forClass(AudioRecorder.Callback.class);
+        verify(mockAudioRecorder).setCallback(callback.capture());
+        callback.getValue().onRecordingComplete(wav);
+        recognizer.stop();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(request.isCancelled());
+        assertFalse(wav.exists());
+        verifyNoInteractions(listener);
+    }
+
+    @Test
+    public void languageNeverAccumulatesDuplicateRegionCodes() {
+        SpeechConfiguration config = new SpeechConfiguration(app);
+        config.setLanguageCode("bn-IN");
+        assertEquals("bn-IN", config.getLanguageCode());
+        config.setLanguageCode("hi");
+        assertEquals("hi-IN", config.getLanguageCode());
     }
 }

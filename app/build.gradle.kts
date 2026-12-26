@@ -1,13 +1,19 @@
 plugins {
-  id("com.android.application") version "9.0.1"
+  alias(libs.plugins.android.application)
+  alias(libs.plugins.compose.compiler)
+  alias(libs.plugins.ksp)
 }
 android {
   namespace = "in.saath.voice"
-  compileSdk = 34
+  compileSdk = 36
+  buildFeatures { compose = true }
+  bundle.language.enableSplit = false
+  testOptions { unitTests.isIncludeAndroidResources = true }
   defaultConfig {
     applicationId = "in.saath.voice"
     minSdk = 29
     targetSdk = 34
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     versionCode = 1
     versionName = "1.0"
   }
@@ -22,19 +28,24 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
 }
+ksp {
+  arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.absolutePath)
+}
+
 dependencies {
-  implementation("com.google.code.gson:gson:2.10.1")
-  implementation("androidx.core:core-ktx:1.12.0")
-  implementation("androidx.appcompat:appcompat:1.6.1")
-  implementation("androidx.lifecycle:lifecycle-runtime:2.6.2")
-  implementation("androidx.activity:activity:1.8.2")
-  testImplementation("androidx.test:core:1.6.1")
-  testImplementation("junit:junit:4.13.2")
-  testImplementation("org.mockito:mockito-core:5.11.0")
-  testImplementation("org.mockito:mockito-inline:5.2.0")
-  testImplementation("org.robolectric:robolectric:4.11.1")
-  androidTestImplementation("androidx.test.ext:junit:1.1.5")
-  androidTestImplementation("androidx.test:core:1.6.1")
-  androidTestImplementation("androidx.test:runner:1.6.1")
-  androidTestImplementation("org.mockito:mockito-core:5.11.0")
+  implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.appcompat)
+  implementation(platform(libs.androidx.compose.bom))
+  implementation(libs.bundles.compose)
+  implementation(libs.koin.android)
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.androidx.room.runtime)
+  ksp(libs.androidx.room.compiler)
+  implementation(libs.bundles.network)
+
+  debugImplementation(libs.androidx.compose.ui.tooling)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
+  testImplementation(libs.bundles.unit)
+  androidTestImplementation(platform(libs.androidx.compose.bom))
+  androidTestImplementation(libs.bundles.instrumentation)
 }

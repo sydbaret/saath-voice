@@ -1,36 +1,43 @@
 package in.saath.voice.accessibility;
-import android.accessibilityservice.AccessibilityService;
-import android.content.Context;
-import in.saath.voice.accessibility.WhatsAppNavigator;
+
+import in.saath.voice.search.WhatsAppSearchResult;
 import java.util.ArrayList;
 import java.util.List;
-import in.saath.voice.search.WhatsAppSearchResult;
-public class FakeNavigator extends WhatsAppNavigator {
+
+public class FakeNavigator implements NavigationDriver {
     public List<String> openedApps = new ArrayList<>();
     public List<String> searchedTexts = new ArrayList<>();
-    public List<in.saath.voice.search.WhatsAppSearchResult> openedChats = new ArrayList<>();
-    public boolean verified = false;
-    public FakeNavigator(Object service, Object context) {
-        super((AccessibilityService) service, (Context) context);
-    }
-    @Override
-    public void openApp(String packageName) {
+    public List<WhatsAppSearchResult> openedChats = new ArrayList<>();
+    public List<Boolean> videoCalls = new ArrayList<>();
+    public boolean verified;
+    public boolean titleMatches = true;
+    public boolean stillMatches = true;
+
+    @Override public boolean openApp(String packageName) {
         openedApps.add(packageName);
+        return true;
     }
-    @Override
-    public void findSearchControl() {
-        // no-op
-    }
-    @Override
-    public void enterSearchText(String text) {
+
+    @Override public boolean findSearchControl() { return true; }
+
+    @Override public boolean enterSearchText(String text) {
         searchedTexts.add(text);
+        return true;
     }
-    @Override
-    public void openChatForResult(WhatsAppSearchResult result) {
+
+    @Override public boolean openChatForResult(WhatsAppSearchResult result) {
         openedChats.add(result);
+        return true;
     }
-    @Override
-    public void verifyConversation() {
+
+    @Override public boolean verifyConversation(String expectedName) {
         verified = true;
+        return titleMatches;
+    }
+
+    @Override public boolean requestCall(String expectedName, boolean video) {
+        if (!stillMatches || !verified) return false;
+        videoCalls.add(video);
+        return true;
     }
 }

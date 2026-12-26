@@ -2,106 +2,127 @@ package in.saath.voice.config;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.media.AudioFormat;
+import in.saath.voice.domain.command.CommandVocabulary;
 import org.json.JSONObject;
-import java.util.Collections;
+import java.util.Locale;
 import java.util.HashSet;
 import java.util.Set;
 
-public class SpeechConfiguration {
-    private static volatile SpeechConfiguration instance;
-    private final Context context;
+public class SpeechConfiguration implements CommandVocabulary {
     private final SharedPreferences prefs;
 
-    private SpeechConfiguration(Context context) {
-        this.context = context.getApplicationContext();
+    public SpeechConfiguration(Context context) {
         this.prefs = context.getSharedPreferences("speech_config", Context.MODE_PRIVATE);
     }
 
-    public static SpeechConfiguration getInstance(Context context) {
-        if (instance == null) {
-            synchronized (SpeechConfiguration.class) {
-                if (instance == null) {
-                    instance = new SpeechConfiguration(context);
-                }
-            }
-        }
-        return instance;
-    }
-
-    public String getBaseUrl() { return prefs.getString("base_url", "https://api.saath.in/v1"); }
+    public String getBaseUrl() { return prefs.getString("base_url", "http://127.0.0.1:4319/"); }
     public int getTimeoutMs() { return prefs.getInt("timeout_ms", 30000); }
-    public int getMaxRetries() { return prefs.getInt("max_retries", 3); }
-    public int getInitialBackoffMs() { return prefs.getInt("initial_backoff_ms", 1000); }
     public int getSampleRate() { return prefs.getInt("sample_rate", 16000); }
-    public int getChannelConfig() { return prefs.getInt("channel_config", 1); }
-    public int getAudioFormat() { return AudioFormat.ENCODING_PCM_16BIT; }
-    public int getBufferDurationMs() { return prefs.getInt("buffer_duration_ms", 1000); }
     public int getSilenceThreshold() { return prefs.getInt("silence_threshold", 500); }
-    public int getInitialSilenceMs() { return prefs.getInt("initial_silence_ms", 800); }
-    public int getPauseTimeoutMs() { return prefs.getInt("pause_timeout_ms", 2000); }
     public int getMaxPauseMs() { return prefs.getInt("max_pause_ms", 5000); }
     public int getMaxDurationMs() { return prefs.getInt("max_duration_ms", 30000); }
-    public String getRecordPrefix() { return prefs.getString("record_prefix", ""); }
-    public String getRecordSuffix() { return prefs.getString("record_suffix", ""); }
-    public String getRecordFilePrefix() { return prefs.getString("record_prefix", ""); }
-    public String getRecordFileSuffix() { return prefs.getString("record_suffix", ""); }
-    public String getBulbulTempPrefix() { return prefs.getString("bulbul_temp_prefix", "saath_bulbul_"); }
-    public String getSaarasModel() { return prefs.getString("saaras_model", "saaras-v2"); }
-    public String getSaarasMode() { return prefs.getString("saaras_mode", "16khz_8bit"); }
-    public String getBulbulModel() { return prefs.getString("bulbul_model", "bulbul-v2"); }
-    public String getDefaultLanguage() { return prefs.getString("default_language", "hi-IN"); }
+    public String getSaarasModel() { return prefs.getString("saaras_model", "saaras:v4"); }
+    public String getSaarasMode() { return prefs.getString("saaras_mode", "transcribe"); }
+    public String getBulbulModel() { return prefs.getString("bulbul_model", "bulbul:v3"); }
     public String getLanguageCode() { return prefs.getString("language_code", "hi-IN"); }
     public void setLanguageCode(String code) {
-        prefs.edit().putString("language_code", code + "-IN").apply();
+        prefs.edit().putString("language_code", code.split("-")[0] + "-IN").apply();
     }
-    public String getRecognitionProvider() { return prefs.getString("recognition_provider", "saaras"); }
+    public String getRecognitionProvider() { return prefs.getString("recognition_provider", "android"); }
     public void setRecognitionProvider(String provider) {
         prefs.edit().putString("recognition_provider", provider).apply();
     }
     public String getDefaultPlatform() { return prefs.getString("default_platform", "whatsapp"); }
     public Set<String> getStopWords() {
-        Set<String> s = prefs.getStringSet("stop_words", new HashSet<>());
-        return s == null ? new HashSet<>() : s;
+        return parseKeywords("stop_words",
+            "मेरे,मेरी,मेरा,की,का,के,को,पर,करो,करना,कर,मुझे,mere,meri,mera,ka,ke,ki,ko,par,mein,se,aur,bhi,karo,my,on,please,to,for,the,আমার,করো,কর,দাও,এ,amar,er,te,e,ar");
     }
     public int getWhatsAppTimeoutMs() { return prefs.getInt("whatsapp_timeout_ms", 30000); }
     public int getMaxConfirmationRetries() { return prefs.getInt("max_confirmation_retries", 2); }
     public int getConfirmationTimeoutMs() { return prefs.getInt("confirmation_timeout_ms", 10000); }
-    public String getWhatsAppPackageName() { return prefs.getString("whatsapp_package", "com.whatsapp"); }
-    public String getAudioMimeType() { return prefs.getString("audio_mime_type", "audio/pcm"); }
-    public int getMultipartBufferSize() { return prefs.getInt("multipart_buffer_size", 8192); }
-    public Set<String> getVoiceCallKeywords() { return parseKeywords("voice_call_keywords"); }
-    public Set<String> getVideoCallKeywords() { return parseKeywords("video_call_keywords"); }
-    public Set<String> getOpenChatKeywords() { return parseKeywords("open_chat_keywords"); }
-    public Set<String> getFindKeywords() { return parseKeywords("find_keywords"); }
-    public Set<String> getCancelKeywords() { return parseKeywords("cancel_keywords"); }
-    public Set<String> getCallKeywords() { return parseKeywords("call_keywords"); }
-    public Set<String> getNegationKeywords() { return parseKeywords("negation_keywords"); }
-    public Set<String> getRelationshipKeywords() { return parseKeywords("relationship_keywords"); }
-
-    public String getClarificationTemplate(String field, String language) {
-        String raw = prefs.getString("clarification_templates", "");
-        try {
-            JSONObject root = new JSONObject(raw);
-            String lang = language != null ? language : getDefaultLanguage();
-            JSONObject langObj = root.optJSONObject(lang);
-            if (langObj != null) {
-                JSONObject fieldObj = langObj.optJSONObject(field != null ? field : "");
-                if (fieldObj != null) {
-                    return fieldObj.optString(field != null ? field : "", "");
-                }
-            }
-        } catch (Exception e) {
-        }
-        return (language != null ? language : getDefaultLanguage()) + ": please provide " + (field != null ? field : "");
+    public Set<String> getVoiceCallKeywords() {
+        return parseKeywords("voice_call_keywords",
+            "কল,voice call,वॉइस कॉल,ভয়েস কল");
+    }
+    public Set<String> getVideoCallKeywords() {
+        return parseKeywords("video_call_keywords",
+            "ভিডিও কল,video call,वीडियो कॉल");
+    }
+    public Set<String> getOpenChatKeywords() {
+        return parseKeywords("open_chat_keywords",
+            "chat,চ্যাট,चैट,খোলো,খুলে,খুলো,খোলে,open,खोलो,kholo,খোলনা");
+    }
+    public Set<String> getFindKeywords() {
+        return parseKeywords("find_keywords",
+            "find,search,ঢুঁঢ়ো,খুঁজে,খোঁজো,ढूँढो,ढूंढो,खोजो");
+    }
+    public Set<String> getCancelKeywords() {
+        return parseKeywords("cancel_keywords",
+            "cancel,stop,বাতিল,रद्द,থামো,रुको");
+    }
+    public Set<String> getCallKeywords() {
+        return parseKeywords("call_keywords",
+            "call,कॉल");
+    }
+    public Set<String> getNegationKeywords() {
+        return parseKeywords("negation_keywords",
+            "नहीं,नही,मत,ना,না,no,not,don't,dont,do not,nahi,mat");
+    }
+    public Set<String> getRelationshipKeywords() {
+        return parseKeywords("relationship_keywords",
+            "बेटे,बेटा,माँ,माता,पिता,पिताजी,दादा,दादी,नाना,नानी,भाई,बहन,पत्नी,पति,मित्र,दोस्त,son,daughter,mother,father,brother,sister,wife,husband,friend,student,ছেলে,কন্যা,মা,বাবা,পিতা,দাদা,দিদা,নানা,নানী,ভাই,বোন,স্ত্রী,স্বামী,বন্ধু,শিক্ষার্থী,ছেলের,beta,bete,beti,बेटी,মেয়ে");
     }
 
-    private Set<String> parseKeywords(String key) {
-        String raw = prefs.getString(key, "");
-        if (raw == null || raw.isEmpty()) return Collections.emptySet();
-        String[] parts = raw.split(",\\s*");
-        Set<String> set = new HashSet<>();
-        for (String p : parts) set.add(p);
-        return set;
+    /** Null delegates to the selected Android string resources. */
+    public String getClarificationTemplate(String field, String language) {
+        String raw = prefs.getString("clarification_templates", null);
+        if (raw == null || field == null) return null;
+        try {
+            JSONObject root = new JSONObject(raw);
+            String code = language != null ? language : getLanguageCode();
+            JSONObject localized = root.optJSONObject(code);
+            if (localized == null) localized = root.optJSONObject(code.split("-")[0]);
+            if (localized == null) return null;
+            Object value = localized.opt(field);
+            if (value instanceof JSONObject nested) value = nested.opt(field);
+            if (value instanceof String text && !text.trim().isEmpty()) return text;
+        } catch (org.json.JSONException invalidTemplate) {
+            // A malformed local override must not interrupt recognition.
+        }
+        return null;
+    }
+
+    private Set<String> parseKeywords(String key, String defaults) {
+        // Older installs stored comma-separated words. Some releases used a StringSet.
+        Object stored = prefs.getAll().get(key);
+        Set<String> words = new HashSet<>();
+        if (stored instanceof Set<?> items) {
+            for (Object word : items) {
+                if (word instanceof String text) words.add(text.trim().toLowerCase(Locale.ROOT));
+            }
+        } else {
+            String raw = stored instanceof String text && !text.equals(previousDefault(key))
+                ? text : defaults;
+            for (String word : raw.split(",")) words.add(word.trim().toLowerCase(Locale.ROOT));
+        }
+        words.remove("");
+        return words;
+    }
+
+    // Early versions persisted the shipped defaults as if the user had configured them.
+    // Recognize only those exact values, preserving custom and explicitly empty lists.
+    private static String previousDefault(String key) {
+        return switch (key) {
+            case "call_keywords" -> "call";
+            case "negation_keywords" -> "नहीं,না,no,don";
+            case "relationship_keywords" -> "बेटे,बेटा,माँ,माता,पिता,पिताजी,दादा,दादी,नाना,नानी,भाई,बहन,पत्नी,पति,मित्र,दोस्त,son,daughter,mother,father,brother,sister,wife,husband,friend,student,ছেলে,কন্যা,মা,বাবা,পিতা,দাদা,দিদা,নানা,নানী,ভাই,বোন,স্ত্রী,স্বামী,বন্ধু,শিক্ষার্থী,ছেলের";
+            case "stop_words" -> "mere,কি,ka,ke,ko,par,mein,se,aur,bhi,amar,er,ke,te,e,ar,na,मेरे,কি,আমার";
+            case "find_keywords" -> "find,ঢুঁঢ়ো,খুঁজে,ढूँढो";
+            case "open_chat_keywords" -> "chat,চ্যাট,चैट,খোলো,খুলে,খুলো,খোলে,দাও,open,खोलो,kholo,খোলনা";
+            case "voice_call_keywords" -> "কল,voice call";
+            case "video_call_keywords" -> "ভিডিও কল,video call";
+            case "cancel_keywords" -> "cancel,বাতিল,রद्द";
+            default -> null;
+        };
     }
 }

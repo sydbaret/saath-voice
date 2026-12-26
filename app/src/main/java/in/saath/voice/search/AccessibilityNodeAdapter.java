@@ -1,4 +1,5 @@
 package in.saath.voice.search;
+import in.saath.voice.domain.search.SearchResultNode;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
 import java.util.List;

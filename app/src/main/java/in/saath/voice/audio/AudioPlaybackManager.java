@@ -1,15 +1,16 @@
 package in.saath.voice.audio;
 
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
-import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import in.saath.voice.ui.panel.VoiceInteractionPanel;
 import java.io.File;
 import java.io.IOException;
 
+/** Owned by a voice session and called on the main thread. Each play owns one player and file. */
 public class AudioPlaybackManager {
     public enum PlaybackState {
         IDLE, LISTENING, PROCESSING, SPEAKING, WAITING_FOR_RESPONSE,
@@ -22,178 +23,110 @@ public class AudioPlaybackManager {
         void onPlaybackError(@NonNull String error);
     }
 
-    private final Context context;
     private final AudioManager audioManager;
-    private MediaPlayer mediaPlayer;
+    private final File cache;
+    private MediaPlayer player;
+    private AudioFocusRequest focus;
     private PlaybackState currentState = PlaybackState.IDLE;
     private PlaybackStateListener listener;
-    private File currentAudioFile;
-    private boolean isAudioFocusRequest = false;
+    private File audio;
 
     public AudioPlaybackManager(@NonNull Context context) {
-        this.context = context.getApplicationContext();
-        this.audioManager = (AudioManager) this.context.getSystemService(Context.AUDIO_SERVICE);
-        this.mediaPlayer = new MediaPlayer();
-        this.mediaPlayer.setOnCompletionListener(mp -> {
-            releaseMediaPlayer();
-            if (currentAudioFile != null && currentAudioFile.exists()) {
-                currentAudioFile.delete();
-            }
-            if (listener != null) {
-                listener.onPlaybackCompleted();
-            }
-        });
-        this.mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-            String msg = "Audio playback error: " + what + "/" + extra;
-            if (listener != null) {
-                listener.onPlaybackError(msg);
-            }
-            releaseMediaPlayer();
-            return true;
-        });
-        this.mediaPlayer.setOnPreparedListener(mp -> {
-            // Do not auto-start; caller decides when to play
-        });
+        cache = context.getApplicationContext().getCacheDir();
+        audioManager = (AudioManager) context.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
     }
 
     public void setListener(@Nullable PlaybackStateListener listener) {
         this.listener = listener;
-        if (listener != null && currentState != PlaybackState.IDLE) {
-            listener.onStateChanged(currentState);
-        }
+        if (listener != null && currentState != PlaybackState.IDLE) listener.onStateChanged(currentState);
     }
 
-    public PlaybackState getCurrentState() {
-        return currentState;
-    }
+    public PlaybackState getCurrentState() { return currentState; }
 
-    public synchronized void play(@NonNull String audioFilePath) {
-        if (currentState == PlaybackState.SPEAKING) {
-            stop();
-        }
-        if (listener != null) {
-            listener.onStateChanged(PlaybackState.SPEAKING);
-        }
-        currentState = PlaybackState.SPEAKING;
-        File file = new File(audioFilePath);
-        if (!file.exists()) {
-            if (listener != null) {
-                listener.onPlaybackError("Audio file not found: " + audioFilePath);
-            }
+    public void play(@NonNull String audioFilePath) {
+        stop();
+        File input = new File(audioFilePath);
+        if (!input.isFile() || !cache.equals(input.getParentFile())) {
+            fail("Audio file not found");
             return;
         }
-        currentAudioFile = file;
+        audio = input;
         try {
-            mediaPlayer.reset();
-            mediaPlayer.setDataSource(file.getAbsolutePath());
-            mediaPlayer.setAudioAttributes(new android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build());
-            mediaPlayer.prepareAsync();
-            mediaPlayer.setOnPreparedListener(mp -> {
+            MediaPlayer next = new MediaPlayer();
+            player = next;
+            AudioAttributes attributes = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+            next.setAudioAttributes(attributes);
+            next.setDataSource(audio.getAbsolutePath());
+            next.setOnCompletionListener(mp -> {
+                if (player != mp) return;
+                cleanup();
+                setState(PlaybackState.COMPLETED);
+                if (listener != null) listener.onPlaybackCompleted();
+            });
+            next.setOnErrorListener((mp, what, extra) -> {
+                if (player == mp) fail("Audio playback failed");
+                return true;
+            });
+            next.setOnPreparedListener(mp -> {
+                if (player != mp) return;
                 try {
-                    int focusResult = audioManager.requestAudioFocus(
-                            afChangeListener,
-                            AudioManager.STREAM_MUSIC,
-                            AudioManager.AUDIOFOCUS_GAIN
-                    );
-                    if (focusResult == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                        isAudioFocusRequest = true;
-                        mediaPlayer.start();
+                    focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                            .setAudioAttributes(attributes)
+                            .setOnAudioFocusChangeListener(change -> {
+                                if (player == mp && change < 0) fail("Audio playback interrupted");
+                            }).build();
+                    if (audioManager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                        mp.start();
                     } else {
-                        if (listener != null) {
-                            listener.onPlaybackError("Audio focus denied");
-                        }
-                        releaseMediaPlayer();
+                        fail("Audio focus denied");
                     }
-                } catch (IllegalStateException e) {
-                    if (listener != null) {
-                        listener.onPlaybackError("MediaPlayer illegal state: " + e.getMessage());
-                    }
-                    releaseMediaPlayer();
+                } catch (RuntimeException error) {
+                    fail("Audio playback unavailable");
                 }
             });
-        } catch (IOException e) {
-            if (listener != null) {
-                listener.onPlaybackError("Failed to set data source: " + e.getMessage());
-            }
-            releaseMediaPlayer();
+            next.prepareAsync();
+            setState(PlaybackState.SPEAKING);
+        } catch (IOException | RuntimeException failure) {
+            fail("Audio playback unavailable");
         }
     }
 
-    public synchronized void stop() {
-        if (currentState == PlaybackState.SPEAKING || currentState == PlaybackState.WAITING_FOR_RESPONSE) {
-            if (mediaPlayer != null) {
-                mediaPlayer.stop();
-                mediaPlayer.release();
-                mediaPlayer = new MediaPlayer();
-            }
-            releaseAudioFocus();
-            if (currentAudioFile != null && currentAudioFile.exists()) {
-                currentAudioFile.delete();
-            }
-            currentAudioFile = null;
-            if (listener != null) {
-                listener.onStateChanged(PlaybackState.CANCELLED);
-            }
-            currentState = PlaybackState.CANCELLED;
+    public void stop() {
+        if (player == null) return;
+        cleanup();
+        setState(PlaybackState.CANCELLED);
+    }
+
+    public void release() {
+        cleanup();
+        setState(PlaybackState.IDLE);
+    }
+
+    private void cleanup() {
+        MediaPlayer old = player;
+        player = null;
+        if (old != null) old.release();
+        if (focus != null) {
+            audioManager.abandonAudioFocusRequest(focus);
+            focus = null;
+        }
+        if (audio != null) {
+            audio.delete();
+            audio = null;
         }
     }
 
-    public synchronized void release() {
-        stop();
-        if (listener != null) {
-            listener.onStateChanged(PlaybackState.IDLE);
-        }
+    private void fail(String message) {
+        cleanup();
+        setState(PlaybackState.ERROR);
+        if (listener != null) listener.onPlaybackError(message);
     }
 
-    private AudioManager.OnAudioFocusChangeListener afChangeListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            if (mediaPlayer != null && mediaPlayer.isPlaying()) {
-                mediaPlayer.stop();
-                mediaPlayer.release();
-                mediaPlayer = new MediaPlayer();
-            }
-            releaseAudioFocus();
-            if (listener != null) {
-                listener.onStateChanged(PlaybackState.ERROR);
-            }
-        } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-            if (mediaPlayer != null && mediaPlayer.isPlaying()) {
-                mediaPlayer.setVolume(0.1f, 0.1f);
-            }
-        } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-            if (mediaPlayer != null && !mediaPlayer.isPlaying()) {
-                try {
-                    mediaPlayer.start();
-                } catch (IllegalStateException e) {
-                    if (listener != null) {
-                        listener.onPlaybackError("Failed to resume: " + e.getMessage());
-                    }
-                }
-            }
-        }
-    };
-
-    private void releaseAudioFocus() {
-        if (isAudioFocusRequest) {
-            audioManager.abandonAudioFocus(afChangeListener);
-            isAudioFocusRequest = false;
-        }
-    }
-
-    private void releaseMediaPlayer() {
-        if (mediaPlayer != null) {
-            try {
-                if (mediaPlayer.isPlaying()) {
-                    mediaPlayer.stop();
-                }
-                mediaPlayer.release();
-            } catch (IllegalStateException e) {
-                // ignore
-            }
-            mediaPlayer = new MediaPlayer();
-        }
+    private void setState(PlaybackState next) {
+        currentState = next;
+        if (listener != null) listener.onStateChanged(next);
     }
 }

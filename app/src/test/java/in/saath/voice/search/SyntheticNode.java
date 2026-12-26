@@ -1,4 +1,5 @@
 package in.saath.voice.search;
+import in.saath.voice.domain.search.SearchResultNode;
 import java.util.List;
 public class SyntheticNode implements SearchResultNode {
     private final String className;

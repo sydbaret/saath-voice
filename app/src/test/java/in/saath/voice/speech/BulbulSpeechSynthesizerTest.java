@@ -1,19 +1,17 @@
 package in.saath.voice.speech;
 
 import android.content.Context;
-import android.util.Log;
 import in.saath.voice.future.BulbulService;
-import in.saath.voice.speech.SpeechResultListener;
-import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
-import org.robolectric.shadows.ShadowLooper;
 import org.mockito.Mockito;
 import java.io.File;
-import java.io.IOException;
+import java.nio.file.Files;
+import org.mockito.ArgumentCaptor;
+import static org.junit.Assert.assertArrayEquals;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.assertEquals;
@@ -25,28 +23,33 @@ public class BulbulSpeechSynthesizerTest {
     private BulbulService mockBulbulService;
     private BulbulSpeechSynthesizer synthesizer;
     private SpeechResultListener listener;
-    private AutoCloseable logMock;
     @Before
     public void setUp() {
         mockContext = RuntimeEnvironment.getApplication();
-        logMock = mockStatic(Log.class);
-        when(Log.d(anyString(), anyString())).thenReturn(0);
         mockBulbulService = mock(BulbulService.class);
         synthesizer = new BulbulSpeechSynthesizer(mockContext, mockBulbulService);
         listener = mock(SpeechResultListener.class);
     }
     @org.junit.After
-    public void tearDown() throws Exception {
-        if (logMock != null) logMock.close();
+    public void tearDown() {
+        synthesizer.stop();
     }
     @Test
     public void synthesize_callsBulbulService() throws Exception {
         byte[] audio = {0x52, 0x49, 0x46, 0x46};
         when(mockBulbulService.synthesize("hello")).thenReturn(audio);
         synthesizer.synthesize("hello", listener);
-        Thread.sleep(500);
+        ArgumentCaptor<String> path = ArgumentCaptor.forClass(String.class);
+        verify(listener, timeout(5000)).onResult(path.capture());
         verify(mockBulbulService).synthesize("hello");
         verify(listener).onResult(Mockito.anyString());
+        File prompt = new File(path.getValue());
+        try {
+            assertEquals(mockContext.getCacheDir(), prompt.getParentFile());
+            assertArrayEquals(audio, Files.readAllBytes(prompt.toPath()));
+        } finally {
+            prompt.delete();
+        }
     }
     @Test
     public void synthesize_onErrorWhenEmpty() throws Exception {
@@ -58,6 +61,27 @@ public class BulbulSpeechSynthesizerTest {
         verify(mockBulbulService).synthesize("hello");
         verify(listener).onError(Mockito.anyString());
     }
+    @Test
+    public void stoppingCancelsSynthesisWithoutPostingStaleAudio() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        when(mockBulbulService.synthesize("hello")).thenAnswer(invocation -> {
+            started.countDown();
+            try {
+                new CountDownLatch(1).await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException cancelled) {
+                interrupted.countDown();
+                throw cancelled;
+            }
+            return new byte[] {1};
+        });
+        synthesizer.synthesize("hello", listener);
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        synthesizer.stop();
+        assertTrue(interrupted.await(5, TimeUnit.SECONDS));
+        verifyNoInteractions(listener);
+    }
+
     @Test
     public void stop_doesNotThrow() {
         synthesizer.stop();

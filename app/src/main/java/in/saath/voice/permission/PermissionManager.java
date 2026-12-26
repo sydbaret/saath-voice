@@ -7,8 +7,4 @@ public class PermissionManager {
         return ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
             == PackageManager.PERMISSION_GRANTED;
     }
-    public static boolean hasAccessibility(Context context) {
-        return ContextCompat.checkSelfPermission(context, android.Manifest.permission.BIND_ACCESSIBILITY_SERVICE)
-            == PackageManager.PERMISSION_GRANTED;
-    }
 }

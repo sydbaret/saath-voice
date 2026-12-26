@@ -1,0 +1,37 @@
+<resources>
+    <string name="accessibility_explanation">WhatsApp में संपर्क खोजने के लिए सुलभता सेटिंग्स में Saath चालू करें। आपकी पुष्टि के बाद Saath WhatsApp की खुली स्क्रीन पढ़कर उस पर काम करता है।</string>
+    <string name="accessibility_heading">WhatsApp की अनुमति</string>
+    <string name="accessibility_open">सुलभता सेटिंग्स खोलें</string>
+    <string name="choose_language">अपनी भाषा चुनें</string>
+    <string name="connect_sarvam">Sarvam से जोड़ें</string>
+    <string name="connecting">जोड़ रहे हैं…</string>
+    <string name="connection_failed">कनेक्शन नहीं हुआ। USB केबल और Saath ब्रिज जाँचें।</string>
+    <string name="contact_help">नाम ठीक वैसे लिखें जैसे WhatsApp पर दिखता है। बाकी जानकारी वैकल्पिक है।</string>
+    <string name="delete_failed">हटा नहीं सके। फिर कोशिश करें।</string>
+    <string name="home_example">बोलकर देखें “%s”</string>
+    <string name="home_question">किससे बात करनी है?</string>
+    <string name="home_speak">बोलने के लिए दबाएँ</string>
+    <string name="language_bn">বাংলা</string>
+    <string name="language_hi">हिन्दी</string>
+    <string name="load_failed">संपर्क नहीं खुल पाए।</string>
+    <string name="nickname_add">नाम जोड़ें</string>
+    <string name="nickname_conflict">यह नाम पहले से है। दूसरा नाम आज़माएँ।</string>
+    <string name="nickname_label">दूसरा नाम</string>
+    <string name="nickname_match">“%s” नाम मिल गया।</string>
+    <string name="nickname_no_match">“%s” नाम नहीं मिला।</string>
+    <string name="nickname_required">दूसरा नाम लिखें।</string>
+    <string name="nickname_speak">नाम बोलें</string>
+    <string name="nickname_test">बोलकर जाँचें</string>
+    <string name="nicknames">दूसरे नाम</string>
+    <string name="no_match">कोई संपर्क नहीं मिला।</string>
+    <string name="relationship_label">रिश्ता</string>
+    <string name="remove_nickname">हटाएँ</string>
+    <string name="save_failed">सहेज नहीं सके। फिर कोशिश करें।</string>
+    <string name="saving">सहेज रहे हैं…</string>
+    <string name="search_hint">नाम या दूसरे नाम से खोजें</string>
+    <string name="speech_failed">अभी आवाज़ नहीं सुन पाए। फिर कोशिश करें।</string>
+    <string name="ui_back">वापस</string>
+    <string name="ui_close">बंद करें</string>
+    <string name="ui_loading">तैयार हो रहे हैं…</string>
+    <string name="ui_retry">फिर कोशिश करें</string>
+</resources>

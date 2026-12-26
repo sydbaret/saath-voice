@@ -1,4 +1,5 @@
 plugins {
   alias(libs.plugins.android.application) apply false
-  // cache-bust for config-cache invalidation
+  alias(libs.plugins.compose.compiler) apply false
+  alias(libs.plugins.ksp) apply false
 }
