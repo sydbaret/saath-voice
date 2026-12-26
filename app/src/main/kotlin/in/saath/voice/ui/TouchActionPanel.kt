@@ -21,7 +21,8 @@ import androidx.compose.ui.res.stringResource
 internal fun TouchActionPanel(
     person: Contact,
     onAction: (CommandType) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onLanguage: () -> Unit = {}
 ) {
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -71,6 +72,17 @@ internal fun TouchActionPanel(
                         ) {
                             Text(label)
                         }
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TextButton(
+                        onClick = onLanguage,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.btn_language))
                     }
                 }
                 Row(

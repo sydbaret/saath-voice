@@ -73,6 +73,12 @@ internal fun VoiceInteractionPanel(modifier: Modifier = Modifier, panel: VoicePa
                     verticalArrangement = Arrangement.spacedBy(SaathSize.small),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    TextButton(
+                        onClick = { event(HomeEvent.Language) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.btn_language))
+                    }
                     // A quick second tap on a choice must not land on the next
                     // question's Open button. No reply is queued or sent later.
                     var lastChoice by remember { mutableStateOf<Long?>(null) }

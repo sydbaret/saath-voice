@@ -144,7 +144,8 @@ internal fun HomeScreen(state: HomeState, event: (HomeEvent) -> Unit, modifier: 
         TouchActionPanel(
             person = state.selectedPerson!!,
             onAction = { event(HomeEvent.TouchSelectAction(it)) },
-            onCancel = { event(HomeEvent.TouchCancel) }
+            onCancel = { event(HomeEvent.TouchCancel) },
+            onLanguage = { event(HomeEvent.Language) }
         )
     }
     state.voice?.let { VoiceInteractionPanel(panel = it, event = event) }
