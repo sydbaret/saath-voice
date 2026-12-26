@@ -1,11 +1,9 @@
 plugins {
   id("com.android.application") version "9.0.1"
 }
-
 android {
   namespace = "in.saath.voice"
   compileSdk = 34
-
   defaultConfig {
     applicationId = "in.saath.voice"
     minSdk = 29
@@ -13,7 +11,6 @@ android {
     versionCode = 1
     versionName = "1.0"
   }
-
   buildTypes {
     release {
       isMinifyEnabled = false
@@ -25,7 +22,6 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
 }
-
 dependencies {
   implementation("com.google.code.gson:gson:2.10.1")
   implementation("androidx.core:core-ktx:1.12.0")

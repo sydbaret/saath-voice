@@ -1,4 +1,6 @@
 package in.saath.voice.command;
+import voice.saath.domain.command.CommandType;
+import voice.saath.domain.command.CommandParser;
 import in.saath.voice.contact.Contact;
 import in.saath.voice.contact.ContactRepository;
 import in.saath.voice.command.ResolutionResult;
@@ -37,39 +39,39 @@ public class CommandParserTest {
     }
     @Test
     public void parse_findRishu_returnsFindAction() {
-        InterpretedCommand cmd = parser.parse("find Rishu");
-        assertEquals(CommandType.FIND, cmd.getAction());
-        assertNotNull(cmd.getContactName());
-        assertFalse(cmd.isNegated());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("find Rishu");
+        assertEquals(CommandType.FIND, cmd.getActionValue());
+        assertNotNull(cmd.getContactNameValue());
+        assertFalse(cmd.isNegatedValue());
     }
     @Test
     public void parse_openChatRishu_returnsOpenChatAction() {
-        InterpretedCommand cmd = parser.parse("Open Rishu chat");
-        assertEquals(CommandType.OPEN_CHAT, cmd.getAction());
-        assertNotNull(cmd.getContactName());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("Open Rishu chat");
+        assertEquals(CommandType.OPEN_CHAT, cmd.getActionValue());
+        assertNotNull(cmd.getContactNameValue());
     }
     @Test
     public void parse_callRishu_returnsCallAction() {
-        InterpretedCommand cmd = parser.parse("Call Rishu");
-        assertEquals(CommandType.CALL, cmd.getAction());
-        assertNotNull(cmd.getContactName());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("Call Rishu");
+        assertEquals(CommandType.CALL, cmd.getActionValue());
+        assertNotNull(cmd.getContactNameValue());
     }
     @Test
     public void parse_cancel_returnsCancelAction() {
-        InterpretedCommand cmd = parser.parse("cancel");
-        assertEquals(CommandType.CANCEL, cmd.getAction());
-        assertTrue(cmd.isNegated());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("cancel");
+        assertEquals(CommandType.CANCEL, cmd.getActionValue());
+        assertTrue(cmd.isNegatedValue());
     }
     @Test
     public void parse_mixedLanguage_returnsCorrectAction() {
-        InterpretedCommand cmd = parser.parse("আমার ছেলের চ্যাট খুলে দাও");
-        assertEquals(CommandType.OPEN_CHAT, cmd.getAction());
-        assertNotNull(cmd.getRelationship());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("আমার ছেলের চ্যাট খুলে দাও");
+        assertEquals(CommandType.OPEN_CHAT, cmd.getActionValue());
+        assertNotNull(cmd.getRelationshipValue());
     }
     @Test
     public void parse_negatedCommand_returnsNegated() {
-        InterpretedCommand cmd = parser.parse("नहीं खोलना Rishu");
-        assertTrue(cmd.isNegated());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("नहीं खोलना Rishu");
+        assertTrue(cmd.isNegatedValue());
     }
     @Test
     public void handleVoiceInput_empty_returnsError() {
@@ -103,7 +105,7 @@ public class CommandParserTest {
         c.setId("1");
         contacts.add(c);
         when(contactRepo.loadAll()).thenReturn(contacts);
-        InterpretedCommand cmd = new InterpretedCommand(CommandType.FIND, "Rishu", null, false, null, "find Rishu", "en");
+        InterpretedCommand cmd = new in.saath.voice.command.InterpretedCommand(in.saath.voice.command.CommandType.FIND, "Rishu", null, false, null, "find Rishu", "en");
         ResolutionResult res = new ContactResolver().resolve(cmd, contactRepo);
         assertEquals(1, res.getMatches().size());
         assertEquals("Rishu", res.getMatches().get(0).getExactName());
@@ -120,14 +122,14 @@ public class CommandParserTest {
         contacts.add(c1);
         contacts.add(c2);
         when(contactRepo.loadAll()).thenReturn(contacts);
-        InterpretedCommand cmd = new InterpretedCommand(CommandType.FIND, "Rishu", null, false, null, "find Rishu and Amit", "en");
+        InterpretedCommand cmd = new in.saath.voice.command.InterpretedCommand(in.saath.voice.command.CommandType.FIND, "Rishu", null, false, null, "find Rishu and Amit", "en");
         ResolutionResult res = new ContactResolver().resolve(cmd, contactRepo);
         assertTrue(res.needsUserSelection());
     }
     @Test
     public void resolve_noMatch_needsTeach() {
         when(contactRepo.loadAll()).thenReturn(new ArrayList<>());
-        InterpretedCommand cmd = new InterpretedCommand(CommandType.FIND, "Unknown", null, false, null, "find Unknown", "en");
+        InterpretedCommand cmd = new in.saath.voice.command.InterpretedCommand(in.saath.voice.command.CommandType.FIND, "Unknown", null, false, null, "find Unknown", "en");
         ResolutionResult res = new ContactResolver().resolve(cmd, contactRepo);
         assertTrue(res.needsTeach());
     }
@@ -139,7 +141,7 @@ public class CommandParserTest {
         c.setId("1");
         contacts.add(c);
         when(contactRepo.loadAll()).thenReturn(contacts);
-        InterpretedCommand cmd = new InterpretedCommand(CommandType.OPEN_CHAT, "Rishu", "son", false, "whatsapp", "मेरे बेटे की चैट खोलो", "hi");
+        InterpretedCommand cmd = new in.saath.voice.command.InterpretedCommand(in.saath.voice.command.CommandType.OPEN_CHAT, "Rishu", "son", false, "whatsapp", "मेरे बेटे की चैट खोलो", "hi");
         ResolutionResult res = new ContactResolver().resolve(cmd, contactRepo);
         assertEquals(1, res.getMatches().size());
         assertEquals("Rishu", res.getMatches().get(0).getExactName());
@@ -152,7 +154,7 @@ public class CommandParserTest {
         c.setId("1");
         contacts.add(c);
         when(contactRepo.loadAll()).thenReturn(contacts);
-        InterpretedCommand cmd = new InterpretedCommand(CommandType.FIND, "Rishu", null, false, null, "find Rishu", "en");
+        InterpretedCommand cmd = new in.saath.voice.command.InterpretedCommand(in.saath.voice.command.CommandType.FIND, "Rishu", null, false, null, "find Rishu", "en");
         ResolutionResult res = new ContactResolver().resolve(cmd, contactRepo);
         assertEquals(1, res.getMatches().size());
     }
@@ -168,7 +170,7 @@ public class CommandParserTest {
         contacts.add(c1);
         contacts.add(c2);
         when(contactRepo.loadAll()).thenReturn(contacts);
-        InterpretedCommand cmd = new InterpretedCommand(CommandType.FIND, "Rishu", null, false, null, "find Rishu and Amit", "en");
+        InterpretedCommand cmd = new in.saath.voice.command.InterpretedCommand(in.saath.voice.command.CommandType.FIND, "Rishu", null, false, null, "find Rishu and Amit", "en");
         ResolutionResult res = new ContactResolver().resolve(cmd, contactRepo);
         assertTrue(res.needsUserSelection());
     }
@@ -201,55 +203,55 @@ public class CommandParserTest {
     }
     @Test
     public void parse_hindiOpenChat_extractsRelationship() {
-        InterpretedCommand cmd = parser.parse("मेरे बेटे की चैट खोलो");
-        assertEquals(CommandType.OPEN_CHAT, cmd.getAction());
-        assertNull(cmd.getContactName());
-        assertEquals("बेटे", cmd.getRelationship());
-        assertEquals("hi", cmd.getLanguageHint());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("मेरे बेटे की चैट खोलो");
+        assertEquals(CommandType.OPEN_CHAT, cmd.getActionValue());
+        assertNull(cmd.getContactNameValue());
+        assertEquals("बेटे", cmd.getRelationshipValue());
+        assertEquals("hi", cmd.getLanguageHintValue());
     }
     @Test
     public void parse_hinglishFindRishu_extractsNameAndPlatform() {
-        InterpretedCommand cmd = parser.parse("रिशु को WhatsApp पर ढूँढो");
-        assertEquals(CommandType.FIND, cmd.getAction());
-        assertEquals("रिशु", cmd.getContactName());
-        assertNull(cmd.getRelationship());
-        assertEquals("whatsapp", cmd.getPlatform());
-        assertEquals("hi", cmd.getLanguageHint());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("रिशु को WhatsApp पर ढूँढो");
+        assertEquals(CommandType.FIND, cmd.getActionValue());
+        assertEquals("रिशु", cmd.getContactNameValue());
+        assertNull(cmd.getRelationshipValue());
+        assertEquals("whatsapp", cmd.getPlatformValue());
+        assertEquals("hi", cmd.getLanguageHintValue());
     }
     @Test
     public void parse_bengaliOpenChat_extractsRelationship() {
-        InterpretedCommand cmd = parser.parse("আমার ছেলের চ্যাট খুলে দাও");
-        assertEquals(CommandType.OPEN_CHAT, cmd.getAction());
-        assertNull(cmd.getContactName());
-        assertEquals("ছেলের", cmd.getRelationship());
-        assertEquals("bn", cmd.getLanguageHint());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("আমার ছেলের চ্যাট খুলে দাও");
+        assertEquals(CommandType.OPEN_CHAT, cmd.getActionValue());
+        assertNull(cmd.getContactNameValue());
+        assertEquals("ছেলের", cmd.getRelationshipValue());
+        assertEquals("bn", cmd.getLanguageHintValue());
     }
     @Test
     public void parse_bengaliFindRishu_extractsNameAndPlatform() {
-        InterpretedCommand cmd = parser.parse("রিশুকে WhatsApp-এ খুঁজে দাও");
-        assertEquals(CommandType.FIND, cmd.getAction());
-        assertEquals("রিশুকে", cmd.getContactName());
-        assertNull(cmd.getRelationship());
-        assertEquals("whatsapp", cmd.getPlatform());
-        assertEquals("bn", cmd.getLanguageHint());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("রিশুকে WhatsApp-এ খুঁজে দাও");
+        assertEquals(CommandType.FIND, cmd.getActionValue());
+        assertEquals("রিশুকে", cmd.getContactNameValue());
+        assertNull(cmd.getRelationshipValue());
+        assertEquals("whatsapp", cmd.getPlatformValue());
+        assertEquals("bn", cmd.getLanguageHintValue());
     }
     @Test
     public void parse_hinglishOpenChat_extractsNameAndPlatform() {
-        InterpretedCommand cmd = parser.parse("Rishu ka WhatsApp kholo");
-        assertEquals(CommandType.OPEN_CHAT, cmd.getAction());
-        assertEquals("Rishu", cmd.getContactName());
-        assertNull(cmd.getRelationship());
-        assertEquals("whatsapp", cmd.getPlatform());
-        assertEquals("en", cmd.getLanguageHint());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("Rishu ka WhatsApp kholo");
+        assertEquals(CommandType.OPEN_CHAT, cmd.getActionValue());
+        assertEquals("Rishu", cmd.getContactNameValue());
+        assertNull(cmd.getRelationshipValue());
+        assertEquals("whatsapp", cmd.getPlatformValue());
+        assertEquals("en", cmd.getLanguageHintValue());
     }
     @Test
     public void parse_englishFindSon_extractsRelationshipAndPlatform() {
-        InterpretedCommand cmd = parser.parse("Find my son on WhatsApp");
-        assertEquals(CommandType.FIND, cmd.getAction());
-        assertNull(cmd.getContactName());
-        assertEquals("son", cmd.getRelationship());
-        assertEquals("whatsapp", cmd.getPlatform());
-        assertEquals("en", cmd.getLanguageHint());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("Find my son on WhatsApp");
+        assertEquals(CommandType.FIND, cmd.getActionValue());
+        assertNull(cmd.getContactNameValue());
+        assertEquals("son", cmd.getRelationshipValue());
+        assertEquals("whatsapp", cmd.getPlatformValue());
+        assertEquals("en", cmd.getLanguageHintValue());
     }
     @Test
     public void resolve_bengaliNameWithSuffix_matchesExact() {
@@ -259,54 +261,54 @@ public class CommandParserTest {
         c.setId("1");
         contacts.add(c);
         when(contactRepo.loadAll()).thenReturn(contacts);
-        InterpretedCommand cmd = new InterpretedCommand(CommandType.FIND, "রিশুকে", null, false, null, "রিশুকে খুঁজে দাও", "bn");
+        InterpretedCommand cmd = new in.saath.voice.command.InterpretedCommand(in.saath.voice.command.CommandType.FIND, "রিশুকে", null, false, null, "রিশুকে খুঁজে দাও", "bn");
         ResolutionResult res = new ContactResolver().resolve(cmd, contactRepo);
         assertEquals(1, res.getMatches().size());
         assertEquals("রিশু", res.getMatches().get(0).getExactName());
     }
     @Test
     public void parse_voiceCallKeyword_returnsVoiceCallAction() {
-        InterpretedCommand cmd = parser.parse("কল রিশু");
-        assertEquals(CommandType.VOICE_CALL, cmd.getAction());
-        assertNotNull(cmd.getContactName());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("কল রিশু");
+        assertEquals(CommandType.VOICE_CALL, cmd.getActionValue());
+        assertNotNull(cmd.getContactNameValue());
     }
     @Test
     public void parse_videoCallKeyword_returnsVideoCallAction() {
-        InterpretedCommand cmd = parser.parse("ভিডিও কল রিশু");
-        assertEquals(CommandType.VIDEO_CALL, cmd.getAction());
-        assertNotNull(cmd.getContactName());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("ভিডিও কল রিশু");
+        assertEquals(CommandType.VIDEO_CALL, cmd.getActionValue());
+        assertNotNull(cmd.getContactNameValue());
     }
     @Test
     public void parse_mixedLanguageCall_returnsCallAction() {
-        InterpretedCommand cmd = parser.parse("call Rishu");
-        assertEquals(CommandType.CALL, cmd.getAction());
-        assertNotNull(cmd.getContactName());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("call Rishu");
+        assertEquals(CommandType.CALL, cmd.getActionValue());
+        assertNotNull(cmd.getContactNameValue());
     }
     @Test
     public void parse_unknownAction_returnsUnknown() {
-        InterpretedCommand cmd = parser.parse("unknown stuff");
-        assertEquals(CommandType.UNKNOWN, cmd.getAction());
-        assertTrue(cmd.getContactName() == null);
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("unknown stuff");
+        assertEquals(CommandType.UNKNOWN, cmd.getActionValue());
+        assertTrue(cmd.getContactNameValue() == null);
     }
     @Test
     public void resolve_unknownAction_needsClarification() {
-        ResolutionResult res = parser.resolve("unknown stuff");
+        in.saath.voice.command.ResolutionResult res = parser.resolve("unknown stuff");
         assertTrue(res.needsClarification());
     }
     @Test
     public void parse_noName_returnsNullContactName() {
-        InterpretedCommand cmd = parser.parse("কল");
-        assertNull(cmd.getContactName());
-        assertEquals(CommandType.VOICE_CALL, cmd.getAction());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("কল");
+        assertNull(cmd.getContactNameValue());
+        assertEquals(CommandType.VOICE_CALL, cmd.getActionValue());
     }
     @Test
     public void parse_cancelDuringClarification_returnsCancel() {
-        InterpretedCommand cmd = parser.parse("বাতিল");
-        assertEquals(CommandType.CANCEL, cmd.getAction());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("বাতিল");
+        assertEquals(CommandType.CANCEL, cmd.getActionValue());
     }
     @Test
     public void parse_negationKeyword_returnsNegated() {
-        InterpretedCommand cmd = parser.parse("না call রিশু");
-        assertTrue(cmd.isNegated());
+        voice.saath.domain.command.InterpretedCommand cmd = parser.parse("না call রিশু");
+        assertTrue(cmd.isNegatedValue());
     }
 }
