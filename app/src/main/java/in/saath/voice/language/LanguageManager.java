@@ -33,19 +33,19 @@ public class LanguageManager {
     private static Language supported(String code) {
         if ("bn".equals(code)) return Language.BENGALI;
         if ("hi".equals(code)) return Language.HINDI;
+        if ("en".equals(code)) return Language.ENGLISH;
         return null;
     }
 
     public Language getCurrent() {
         Language saved = supported(prefs.getString("lang_code", null));
         if (saved != null) return saved;
-        String device = app.getResources().getConfiguration().getLocales().get(0).getLanguage();
-        return "bn".equals(device) ? Language.BENGALI : Language.HINDI;
+        return Language.ENGLISH;
     }
 
     public String getCurrentCode() { return getCurrent().getCode(); }
 
-    /** A supported Android app locale wins on restore. Otherwise use the stored choice, then device. */
+    /** A supported Android app locale wins on restore. Otherwise use the stored choice, then English. */
     public void reconcile() {
         Language selected = getCurrent();
         if (Build.VERSION.SDK_INT >= 33) {

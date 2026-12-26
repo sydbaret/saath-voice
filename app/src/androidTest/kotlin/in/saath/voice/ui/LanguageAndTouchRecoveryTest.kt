@@ -24,7 +24,10 @@ class LanguageAndTouchRecoveryTest {
         compose.onNode(hasText(label(R.string.home_empty))).assertIsDisplayed()
     }
     @Test
-    fun bothHindiAndBengaliSupported() {
+    fun bothHindiAndBengaliAndEnglishSupported() {
+        tap(R.string.btn_language)
+        compose.onNode(hasText("English")).performClick()
+        compose.onNode(hasText(label(R.string.home_empty))).assertIsDisplayed()
         tap(R.string.btn_language)
         compose.onNode(hasText("বাংলা")).performClick()
         compose.onNode(hasText(label(R.string.home_empty))).assertIsDisplayed()

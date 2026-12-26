@@ -63,7 +63,11 @@ import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 internal val Language.label: Int
-    get() = if (this == Language.BENGALI) R.string.language_bn else R.string.language_hi
+    get() = when (this) {
+        Language.BENGALI -> R.string.language_bn
+        Language.HINDI -> R.string.language_hi
+        Language.ENGLISH -> R.string.language_en
+    }
 
 internal class LanguageViewModel(private val languages: LanguageManager) : ViewModel() {
     private val selected = MutableStateFlow(languages.current)

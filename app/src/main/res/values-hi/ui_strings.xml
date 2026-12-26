@@ -15,6 +15,7 @@
     <string name="home_speak">बोलें</string>
     <string name="language_bn">বাংলা</string>
     <string name="language_hi">हिन्दी</string>
+    <string name="language_en">English</string>
     <string name="load_failed">संपर्क नहीं खुल पाए।</string>
     <string name="nickname_add">नाम जोड़ें</string>
     <string name="nickname_conflict">नाम दोहराया गया है या पहचान साफ़ नहीं है। दूसरा नाम या रिश्ता लिखें।</string>

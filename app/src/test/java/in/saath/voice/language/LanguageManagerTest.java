@@ -30,9 +30,9 @@ public class LanguageManagerTest {
         manager = new LanguageManager(context, config);
     }
 
-    @Test public void defaultLanguage_isHindi() {
+    @Test public void defaultLanguage_isEnglish() {
         assertFalse(prefs.contains("lang_code"));
-        assertEquals(Language.HINDI, manager.getCurrent());
+        assertEquals(Language.ENGLISH, manager.getCurrent());
     }
 
     @Test public void setBengali_updatesPreference() {
@@ -49,11 +49,10 @@ public class LanguageManagerTest {
     }
 
     @Test @Config(sdk = 29, qualifiers = "bn-rIN")
-    public void firstLaunchBengaliDeviceBeforeAndroid13() {
+    public void firstLaunchBengaliDeviceBeforeAndroid13_defaultsToEnglish() {
         manager.reconcile();
-        assertEquals(Language.BENGALI, manager.getCurrent());
-        assertEquals("bn", AppCompatDelegate.getApplicationLocales().get(0).getLanguage());
-        assertEquals("bn-IN", config.getLanguageCode());
+        assertEquals(Language.ENGLISH, manager.getCurrent());
+        assertEquals("en-IN", config.getLanguageCode());
     }
 
     @Test @Config(sdk = 34)

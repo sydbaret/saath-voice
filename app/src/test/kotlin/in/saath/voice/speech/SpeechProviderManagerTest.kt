@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.*
@@ -32,6 +33,12 @@ import retrofit2.HttpException
 @Config(sdk = [34])
 class SpeechProviderManagerTest {
     private val app: Context = ApplicationProvider.getApplicationContext()
+
+    @Before
+    fun clearPrefs() {
+        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("speech_config", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+    }
 
     @Test fun storedCallDefaultsMigrateWithoutReplacingCustomizedVocabulary() {
         val config = SpeechConfiguration(app)

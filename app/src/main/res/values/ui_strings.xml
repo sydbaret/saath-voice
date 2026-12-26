@@ -15,6 +15,7 @@
     <string name="home_speak">Speak</string>
     <string name="language_bn">বাংলা</string>
     <string name="language_hi">हिन्दी</string>
+    <string name="language_en">English</string>
     <string name="load_failed">Could not load your contacts.</string>
     <string name="nickname_add">Add nickname</string>
     <string name="nickname_conflict">This name is repeated or unclear. Try another name or relationship.</string>

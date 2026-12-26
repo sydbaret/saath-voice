@@ -1,5 +1,6 @@
 package in.saath.voice.language;
 public enum Language {
+    ENGLISH("en", "English"),
     HINDI("hi", "Hindi"),
     BENGALI("bn", "Bengali");
     private final String code;

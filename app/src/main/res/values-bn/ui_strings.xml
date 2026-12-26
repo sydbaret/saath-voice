@@ -15,6 +15,7 @@
     <string name="home_speak">বলুন</string>
     <string name="language_bn">বাংলা</string>
     <string name="language_hi">हिन्दी</string>
+    <string name="language_en">English</string>
     <string name="load_failed">পরিচিতদের তালিকা খোলা যায়নি।</string>
     <string name="nickname_add">ডাকনাম যোগ করুন</string>
     <string name="nickname_conflict">নামটি একাধিকবার আছে বা চেনা যাচ্ছে না। অন্য নাম বা সম্পর্ক লিখুন।</string>

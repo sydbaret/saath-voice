@@ -188,9 +188,12 @@ class UiViewModelTest {
     @Test
     fun preferencesDispatchLanguageAndBackendChoices() = runTest {
         val locale = LanguageViewModel(language)
-        locale.choose(Language.BENGALI)
-        verify(language).setLanguage(Language.BENGALI)
-        assertEquals(Language.BENGALI, locale.state.value)
+        locale.choose(Language.ENGLISH)
+        verify(language).setLanguage(Language.ENGLISH)
+        assertEquals(Language.ENGLISH, locale.state.value)
+        locale.choose(Language.HINDI)
+        verify(language).setLanguage(Language.HINDI)
+        assertEquals(Language.HINDI, locale.state.value)
         val settings = SettingsViewModel(backend)
         val certificate = byteArrayOf(1, 2, 3)
         settings.connect(certificate, "123456")
