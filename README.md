@@ -60,6 +60,13 @@ The Android project keeps one Gradle module, `:app`, under the `in.saath.voice` 
 
 ## Optional Sarvam bridge
 
-The Android client expects a local speech bridge at `http://127.0.0.1:4319/`. It checks for `speechAvailable: true` in the health response before pairing. Connecting is opt-in. A working bridge would forward short recordings and confirmation text, including names, to Sarvam.
+Saath uses Android speech by default. When you choose **Connect to Sarvam**, the local bridge can forward recordings of up to 30 seconds to [Saaras for transcription](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) and spoken prompts, including names, to [Bulbul for speech synthesis](https://docs.sarvam.ai/api-reference/text-to-speech/convert). The bridge does not sync your contact list.
 
-The bundled Node server currently returns HTTP 501 for both speech endpoints. Its health check can succeed while speech is unavailable. Saath keeps Android speech selected in that case. The Android integration is tested with simulated server responses. No contact sync endpoint is used.
+1. Use Node.js 22 or later. Connect one Android device with USB debugging enabled and authorize it for ADB.
+2. Stop any previous Saath bridge on port 4319. From the project root, run `cd backend && ./start.sh`. Enter your Sarvam API key at the hidden terminal prompt, or supply it through the server's `SARVAM_API_KEY` environment variable. Keep the key off the phone and out of source control.
+3. Keep the terminal open. The script runs `adb reverse tcp:4319 tcp:4319` so the phone can reach the computer's loopback address. If ADB was unavailable, run that command once the device is connected.
+4. In Saath settings, tap **Connect to Sarvam**. Reconnect after restarting the bridge because each process generates a new pairing credential.
+
+Check `http://127.0.0.1:4319/health` on the computer. A true `speechAvailable` flag means a key is configured. Only a speech request checks account access and credits. If you run `node server.js` without a key, the flag is false, speech requests with a pairing credential return HTTP 503, and Saath keeps Android speech selected.
+
+Run `npm test` in `backend/` to test both routes on temporary local ports with simulated Sarvam responses. The tests require no API key.

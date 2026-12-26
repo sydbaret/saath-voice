@@ -1,181 +1,141 @@
 const express = require('express');
-const crypto = require('crypto');
+const crypto = require('node:crypto');
+const { SpeechError, transcription, synthesis, requestSpeech } = require('./sarvam');
 
-const app = express();
 const PORT = 4319;
 const HOST = '127.0.0.1';
-const MAX_BODY_SIZE = 1024 * 1024; // 1 MB
-const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_BODY_SIZE = 1024 * 1024;
+const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 10;
-const REQUEST_TIMEOUT_MS = 5000;
 
-// In-memory store for rate limiting
-const clientRequests = new Map();
+function fail(res, status, code, message, details = null) {
+  res.status(status).json({ error: { code, message, details } });
+}
 
-// Temporary pairing credential
-const pairingCredential = crypto.randomBytes(32).toString('hex');
-
-// Auth middleware
-function authenticate(req, res, next) {
-  const pairing = req.headers['x-pairing-credential'];
-  const api = req.headers['x-api-key'] || req.headers['authorization']?.replace('Bearer ', '');
-  if (!pairing && !api) {
-    return res.status(401).json({
-      error: {
-        code: 'UNAUTHORIZED',
-        message: 'Invalid or missing credentials',
-        details: { requiredHeaders: ['X-Pairing-Credential', 'X-API-Key'] }
-      }
-    });
-  }
-  if (pairing && pairing === pairingCredential) {
+function createApp({ apiKey, fetchImpl = fetch, timeoutMs = 12_000 } = {}) {
+  const app = express();
+  const key = apiKey?.trim();
+  const pairingCredential = crypto.randomBytes(32).toString('hex');
+  let windowStart = 0;
+  let requestCount = 0;
+  app.disable('x-powered-by');
+  app.disable('etag');
+  app.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    // This local Android bridge has no browser clients.
+    if (req.headers.origin || ![HOST, 'localhost'].includes(req.hostname)) {
+      return fail(res, 403, 'FORBIDDEN', 'Local clients only.');
+    }
     next();
-    return;
-  }
-  if (api && api === process.env.SARVAM_API_KEY) {
+  });
+
+  app.get('/health', (req, res) => {
+    res.json({ status: 'ok', speechAvailable: Boolean(key),
+      timestamp: new Date().toISOString(), version: require('./package.json').version });
+  });
+
+  app.get('/pairing-credential', (req, res) => {
+    res.json({ credential: pairingCredential });
+  });
+
+  function authenticate(req, res, next) {
+    const pairing = req.get('x-pairing-credential');
+    const api = req.get('x-api-key') || req.get('authorization')?.replace(/^Bearer /i, '');
+    if (pairing !== pairingCredential && !(key && api === key)) {
+      return fail(res, 401, 'UNAUTHORIZED', 'Invalid or missing credentials.');
+    }
+    if (!key) {
+      return fail(res, 503, 'SPEECH_NOT_CONFIGURED', 'Configure the Sarvam API key on the computer.');
+    }
+    // All requests originate on loopback. Keep a single bounded window for this process.
+    const now = Date.now();
+    if (now - windowStart >= RATE_LIMIT_WINDOW_MS) {
+      requestCount = 0;
+      windowStart = now;
+    }
+    if (++requestCount > RATE_LIMIT_MAX_REQUESTS) {
+      return fail(res, 429, 'RATE_LIMITED', 'Too many requests.',
+        { limit: RATE_LIMIT_MAX_REQUESTS, windowMs: RATE_LIMIT_WINDOW_MS });
+    }
     next();
-    return;
   }
-  res.status(401).json({
-    error: {
-      code: 'UNAUTHORIZED',
-      message: 'Invalid or missing credentials',
-      details: { requiredHeaders: ['X-Pairing-Credential', 'X-API-Key'] }
-    }
-  });
-}
 
-// Rate limiting middleware
-function rateLimit(req, res, next) {
-  const now = Date.now();
-  const clientId = req.ip || 'unknown';
-  const windowStart = Math.floor(now / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS;
-  const key = clientId + ':' + windowStart;
+  // Enforce the limit on the actual bytes read, including chunked uploads.
+  const readBody = express.raw({ type: () => true, limit: MAX_BODY_SIZE, inflate: false });
 
-  const record = clientRequests.get(key) || { count: 0, first: now };
-  clientRequests.set(key, {
-    count: record.count + 1,
-    first: record.first
-  });
-
-  if (record.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return res.status(429).json({
-      error: {
-        code: 'RATE_LIMITED',
-        message: 'Too many requests',
-        details: { limit: RATE_LIMIT_MAX_REQUESTS, windowMs: RATE_LIMIT_WINDOW_MS }
+  function speechRoute(path, prepare) {
+    app.post(path, authenticate, readBody, async (req, res, next) => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      const timer = setTimeout(cancel, timeoutMs);
+      res.once('close', cancel);
+      try {
+        const payload = await prepare(req);
+        const result = await requestSpeech(path, payload, key, controller.signal, fetchImpl);
+        if (!res.destroyed) res.json(result);
+      } catch (err) {
+        if (res.destroyed) return;
+        if (controller.signal.aborted) {
+          return fail(res, 504, 'SPEECH_TIMEOUT', 'Sarvam did not respond in time.');
+        }
+        if (err instanceof SpeechError) return next(err);
+        // Network errors and upstream response bodies may contain private data.
+        fail(res, 502, 'SPEECH_UNAVAILABLE', 'Could not complete the Sarvam request.');
+      } finally {
+        clearTimeout(timer);
+        res.off('close', cancel);
       }
     });
   }
-  next();
+
+  speechRoute('/speech-to-text', req => {
+    if (!req.is('multipart/form-data')) {
+      throw new SpeechError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected multipart/form-data.');
+    }
+    return transcription(req.body, req.get('content-type'));
+  });
+  speechRoute('/text-to-speech', req => {
+    if (!req.is('application/json')) {
+      throw new SpeechError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected application/json.');
+    }
+    let input;
+    try {
+      input = JSON.parse(req.body.toString('utf8'));
+    } catch {
+      throw new SpeechError(400, 'INVALID_REQUEST', 'Expected valid JSON.');
+    }
+    return synthesis(input);
+  });
+
+  app.use((req, res) => fail(res, 404, 'NOT_FOUND', 'Route not found.'));
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    if (err instanceof SpeechError) return fail(res, err.status, err.code, err.message);
+    if (err.status === 413) {
+      return fail(res, 413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds maximum size.', { maxBytes: MAX_BODY_SIZE });
+    }
+    if (err.status === 415) return fail(res, 415, 'UNSUPPORTED_MEDIA_TYPE', 'Unsupported encoding.');
+    if (err.status === 400) return fail(res, 400, 'INVALID_REQUEST', 'Invalid request body.');
+    fail(res, 500, 'INTERNAL_ERROR', 'Internal server error.');
+  });
+  return app;
 }
 
-// Body size limit middleware
-function bodySizeLimit(req, res, next) {
-  if (req.headers['content-length'] && parseInt(req.headers['content-length'], 10) > MAX_BODY_SIZE) {
-    return res.status(413).json({
-      error: {
-        code: 'PAYLOAD_TOO_LARGE',
-        message: 'Request body exceeds maximum size',
-        details: { maxBytes: MAX_BODY_SIZE }
-      }
-    });
-  }
-  next();
+if (require.main === module) {
+  const app = createApp({ apiKey: process.env.SARVAM_API_KEY });
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`Saath speech bridge listening on http://${HOST}:${PORT}`);
+    if (!process.env.SARVAM_API_KEY?.trim()) console.warn('Sarvam is not configured. Android speech remains available.');
+  });
+  server.on('error', err => {
+    console.error(err.code === 'EADDRINUSE'
+      ? 'Port 4319 is in use. Stop the previous Saath bridge before starting this one.'
+      : 'Could not start the Saath speech bridge.');
+    process.exitCode = 1;
+  });
+  const shutdown = () => server.close();
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
-// Request timeout middleware
-function requestTimeout(req, res, next) {
-  const timeoutId = setTimeout(() => {
-    res.status(408).json({
-      error: {
-        code: 'REQUEST_TIMEOUT',
-        message: 'Request timed out',
-        details: { timeoutMs: REQUEST_TIMEOUT_MS }
-      }
-    });
-  }, REQUEST_TIMEOUT_MS);
-  req._timeoutId = timeoutId;
-  req.once('close', () => clearTimeout(timeoutId));
-  next();
-}
-
-// Error handling middleware
-function errorHandler(err, req, res, next) {
-  console.error(`Error ${err.status || 500}: ${err.message}`);
-  res.status(err.status || 500).json({
-    error: {
-      code: err.code || 'INTERNAL_ERROR',
-      message: err.message || 'Internal server error',
-      details: err.details || null
-    }
-  });
-}
-
-// Routes
-app.get('/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    timestamp: new Date().toISOString(),
-    version: '1.0.0'
-  });
-});
-
-app.get('/pairing-credential', (req, res) => {
-  res.json({
-    credential: pairingCredential
-  });
-});
-
-app.post('/speech-to-text', authenticate, rateLimit, bodySizeLimit, requestTimeout, (req, res) => {
-  // Model integration not implemented yet
-  res.status(501).json({
-    error: {
-      code: 'NOT_IMPLEMENTED',
-      message: 'Speech-to-text model integration is not yet implemented',
-      details: { endpoint: '/speech-to-text', status: 'unavailable' }
-    }
-  });
-});
-
-app.post('/text-to-speech', authenticate, rateLimit, bodySizeLimit, requestTimeout, (req, res) => {
-  // Model integration not implemented yet
-  res.status(501).json({
-    error: {
-      code: 'NOT_IMPLEMENTED',
-      message: 'Text-to-speech model integration is not yet implemented',
-      details: { endpoint: '/text-to-speech', status: 'unavailable' }
-    }
-  });
-});
-
-// Catch-all for undefined routes
-app.use((req, res) => {
-  res.status(404).json({
-    error: {
-      code: 'NOT_FOUND',
-      message: `Route ${req.method} ${req.originalUrl} not found`,
-      details: null
-    }
-  });
-});
-
-// Global error handler
-app.use(errorHandler);
-
-// Start server
-app.listen(PORT, HOST, () => {
-  console.log(`SAATH Sarvam backend running on http://${HOST}:${PORT}`);
-  console.log(`Pairing credential: ${pairingCredential}`);
-  console.log(`API key configured: ${!!process.env.SARVAM_API_KEY}`);
-});
-
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('Shutting down server...');
-  process.exit(0);
-});
-process.on('SIGINT', () => {
-  console.log('Shutting down server...');
-  process.exit(0);
-});
+module.exports = { createApp };
