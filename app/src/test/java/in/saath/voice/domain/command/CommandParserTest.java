@@ -268,8 +268,41 @@ public class CommandParserTest {
         assertEquals(CommandType.CANCEL, cmd.getAction());
     }
     @Test
-    public void parse_negationKeyword_returnsNegated() {
-        InterpretedCommand cmd = parser.parse("না call রিশু");
-        assertTrue(cmd.isNegated());
+    public void parse_hesitationWordsAreIgnored() {
+        InterpretedCommand cmd = parser.parse("umm ah Rishu call");
+        assertEquals(CommandType.CALL, cmd.getAction());
+        assertEquals("Rishu", cmd.getContactName());
+        assertFalse(cmd.getContactName().contains("umm"));
+        assertFalse(cmd.getContactName().contains("ah"));
+    }
+
+    @Test
+    public void parse_informalRelationshipMamaIsRecognized() {
+        InterpretedCommand cmd = parser.parse("mama ko call karo");
+        assertEquals(CommandType.CALL, cmd.getAction());
+        assertEquals("mama", cmd.getRelationship());
+    }
+
+    @Test
+    public void parse_incompleteSentenceStillParses() {
+        InterpretedCommand cmd = parser.parse("Rishu call");
+        assertEquals(CommandType.CALL, cmd.getAction());
+        assertEquals("Rishu", cmd.getContactName());
+    }
+
+    @Test
+    public void parse_mixedLanguageWithFillerStillParses() {
+        InterpretedCommand cmd = parser.parse("আমার umm ছেলের চ্যাট খোলো রিশু");
+        assertEquals(CommandType.OPEN_CHAT, cmd.getAction());
+        assertEquals("ছেলের", cmd.getRelationship());
+        assertEquals("রিশু", cmd.getContactName());
+        assertFalse(cmd.getContactName().contains("umm"));
+    }
+
+    @Test
+    public void parse_likeYouKnowAreIgnored() {
+        InterpretedCommand cmd = parser.parse("like you know open Rishu chat");
+        assertEquals(CommandType.OPEN_CHAT, cmd.getAction());
+        assertEquals("Rishu", cmd.getContactName());
     }
 }

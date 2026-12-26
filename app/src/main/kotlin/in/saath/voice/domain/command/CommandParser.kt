@@ -15,7 +15,8 @@ class CommandParser(
         val platform: String,
         val relations: Set<String>,
         val groups: List<Pair<Set<String>, CommandType?>>,
-        val negatives: Set<String>
+        val negatives: Set<String>,
+        val stopWords: Set<String>
     ) {
         val phrases by lazy {
             groups.flatMap { (keywords, type) ->
@@ -43,7 +44,8 @@ class CommandParser(
                     findKeywords to CommandType.FIND,
                     openChatKeywords to CommandType.OPEN_CHAT,
                     stopWords to null
-                ), negationKeywords + (VoiceVocabulary.negative - cancelKeywords)
+                ), negationKeywords + (VoiceVocabulary.negative - cancelKeywords),
+                stopWords
             )
         }
         return cached?.takeIf { it == latest } ?: latest.also { cached = it }
@@ -90,7 +92,9 @@ class CommandParser(
                     index += phrase.words.size
                 }
                 else -> {
-                    if (word in lexicon.relations || word.removeSuffix("কে") in lexicon.relations) {
+                    if (word in lexicon.stopWords) {
+                        index++
+                    } else if (word in lexicon.relations || word.removeSuffix("কে") in lexicon.relations) {
                         if (relationship != null) conflict = true
                         relationship = word
                     } else if (word != lexicon.platform) names.add(words[index])

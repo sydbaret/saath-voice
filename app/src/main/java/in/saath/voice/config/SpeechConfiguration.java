@@ -44,7 +44,7 @@ public class SpeechConfiguration implements CommandVocabulary {
     public String getDefaultPlatform() { return prefs.getString("default_platform", "whatsapp"); }
     public Set<String> getStopWords() {
         return parseKeywords("stop_words",
-            "मेरे,मेरी,मेरा,की,का,के,को,पर,करो,करना,कर,मुझे,mere,meri,mera,ka,ke,ki,ko,par,mein,se,aur,bhi,karo,my,on,please,to,for,the,আমার,করো,কর,দাও,এ,amar,er,te,e,ar,কো,and,or,और,या,ও,আর,এবং,ya");
+            "मेरे,मेरी,मेरा,की,का,के,को,पर,करो,करना,कर,मुझे,mere,meri,mera,ka,ke,ki,ko,par,mein,se,aur,bhi,karo,my,on,please,to,for,the,আমার,করো,কর,দাও,এ,amar,er,te,e,ar,কো,and,or,और,या,ও,আর,এবং,ya,umm,ah,uh,hmm,well,like,you know,basically,sort of,actually,umm,uhh,er,um,oh,okay okay,right,umm,uh,uhh,hmm,hmm,hmm");
     }
     public int getWhatsAppTimeoutMs() { return bounded("whatsapp_timeout_ms", 30_000, 1_000, 30_000); }
     public int getMaxConfirmationRetries() { return bounded("max_confirmation_retries", 2, 0, 2); }
