@@ -35,7 +35,7 @@ Use JDK 17 or 21, the Android SDK platform and build tools for API 36, and the G
 (cd backend && npm ci --ignore-scripts && npm test)
 ```
 
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. The optimized release APK at `app/build/outputs/apk/release/app-release-unsigned.apk` needs external signing before installation. The release check enforces a 5 MiB unsigned APK budget. See [release gates and verification evidence](ENGINEERING_REMEDIATION.md) before distributing a build.
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. The optimized release APK at `app/build/outputs/apk/release/app-release-unsigned.apk` needs external signing before installation. The release check enforces a 5 MiB unsigned APK budget.
 
 On a disposable emulator with an empty app database and microphone permission initially denied, run `./gradlew :app:connectedDebugAndroidTest`. These tests change language, edit synthetic contacts and exercise permissions and pairing controls. The [Android-to-Node contract](backend/README.md#verification) runs separately. Only the explicitly requested live provider test costs Sarvam credits.
 
@@ -49,5 +49,3 @@ The Android app uses the single Gradle module `:app` and namespace `in.saath.voi
 - `speech`, `audio`, `backend` and `data/remote` handle provider choice, private temporary audio, cancellation and the paired HTTPS Retrofit client.
 - `accessibility` and `adapter` handle the WhatsApp handoff and feedback. Automated tests use synthetic windows.
 - `di` wires dependencies with Koin. The top-level `backend/` directory contains the optional Node service.
-
-[Original audit](ENGINEERING_AUDIT.md) · [Changes by finding and remaining verification](ENGINEERING_REMEDIATION.md)
