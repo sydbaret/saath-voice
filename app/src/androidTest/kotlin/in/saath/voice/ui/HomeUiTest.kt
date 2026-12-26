@@ -10,7 +10,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.saath.voice.R
 import `in`.saath.voice.backend.BackendState
+import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.language.Language
+import androidx.compose.ui.res.stringResource
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

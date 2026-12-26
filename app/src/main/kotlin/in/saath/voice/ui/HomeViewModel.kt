@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.domain.ContactRepository
+import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.domain.interaction.ContactNavigation
+import `in`.saath.voice.domain.interaction.ConfirmedNavigation
 import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.domain.interaction.PromptOptions
 import `in`.saath.voice.domain.interaction.ElapsedClock
@@ -30,7 +33,10 @@ internal data class HomeState(
     val language: Language,
     val backend: BackendState,
     val voice: VoicePanel? = null,
-    val directory: HomeDirectory = HomeDirectory.Loading
+    val directory: HomeDirectory = HomeDirectory.Loading,
+    val selectedPerson: Contact? = null,
+    val selectedAction: CommandType? = null,
+    val contacts: List<Contact> = emptyList()
 )
 
 internal sealed interface VoicePanel {
@@ -80,6 +86,7 @@ internal class HomeViewModel(
     private val contacts: ContactRepository,
     backend: BackendConnectionManager,
     private val voice: VoiceInteractionManager,
+    private val navigation: ContactNavigation,
     private val clock: ElapsedClock = deviceClock
 ) : ViewModel(), VoiceInteractionManager.InteractionCallback {
     private val mutableState = MutableStateFlow(HomeState(languages.current, backend.state.value))
@@ -114,6 +121,12 @@ internal class HomeViewModel(
                     val status = if (people.isEmpty()) HomeDirectory.Empty else HomeDirectory.Saved
                     mutableState.update { it.copy(directory = status) }
                 }
+        }
+    }
+
+    suspend fun loadContacts() {
+        contacts.contacts.catch { /* ignore */ }.collect { people ->
+            mutableState.update { it.copy(contacts = people) }
         }
     }
 
@@ -209,6 +222,46 @@ internal class HomeViewModel(
         }
     }
 
+    fun touchSelectPerson(personId: String) {
+        val person = contacts.loadAll().firstOrNull { it.id == personId }
+        mutableState.update { it.copy(selectedPerson = person) }
+    }
+
+    fun touchSelectAction(action: CommandType) {
+        val options = PromptOptions(
+            revision = System.currentTimeMillis(),
+            person = state.value.selectedPerson?.exactName,
+            number = state.value.selectedPerson?.whatsAppNumber
+        )
+        show(VoicePanel.Confirm(
+            prompt = "Find the person in WhatsApp. Check their details before opening the chat.",
+            options = options
+        ))
+    }
+
+    fun touchConfirm() {
+        if (state.value.selectedPerson == null || state.value.selectedAction == null) return
+        navigation.navigate(
+            ConfirmedNavigation(
+                action = state.value.selectedAction!!,
+                contact = state.value.selectedPerson!!,
+                stillCurrent = { true }
+            ),
+            { result ->
+                when {
+                    result.success -> show(VoicePanel.Success("Touched ${result.name}"))
+                    else -> show(VoicePanel.Error(result.name, Recovery.RETRY))
+                }
+            }
+        )
+    }
+
+    fun touchCancel() {
+        mutableState.update {
+            it.copy(selectedPerson = null, selectedAction = null)
+        }
+        show(null)
+    }
     fun returned() {
         if (state.value.voice == VoicePanel.Acting) dismiss()
     }

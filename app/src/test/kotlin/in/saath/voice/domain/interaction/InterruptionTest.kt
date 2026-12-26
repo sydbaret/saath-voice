@@ -82,7 +82,7 @@ class InterruptionTest {
     private fun panel(): HomeViewModel {
         val manager = VoiceInteractionManager(app, recognition, CommandParser(contacts, config),
             navigation, synthesis, config, audio, clock, Dispatchers.Unconfined, backend, owner)
-        return HomeViewModel(LanguageManager(app, config), contacts, backend, manager)
+        return HomeViewModel(LanguageManager(app, config), contacts, backend, manager, navigation)
     }
     private lateinit var home: HomeViewModel
 

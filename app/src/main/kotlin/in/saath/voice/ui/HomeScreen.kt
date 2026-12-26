@@ -3,6 +3,8 @@ package `in`.saath.voice.ui
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -24,9 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import `in`.saath.voice.R
 import `in`.saath.voice.backend.BackendState
+import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.language.Language
+import `in`.saath.voice.ui.TouchActionPanel
 
 internal enum class HomeAction(val label: Int, val event: HomeEvent) {
     Speak(R.string.home_speak, HomeEvent.Speak),
@@ -98,6 +104,48 @@ internal fun HomeScreen(state: HomeState, event: (HomeEvent) -> Unit, modifier: 
                 if (!wide) HomeRoutes(other, event)
             }
         }
+    }
+    if (state.directory == HomeDirectory.Saved && state.contacts.isNotEmpty()) {
+        LazyColumn(modifier = Modifier.fillMaxWidth().padding(vertical = SaathSize.section)) {
+            items(state.contacts) { contact ->
+                Card(
+                    onClick = { event(HomeEvent.TouchSelectPerson(contact.id)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(SaathSize.medium),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(SaathSize.medium)
+                    ) {
+                        Box(
+                            modifier = Modifier.size(48.dp).background(
+                                MaterialTheme.colorScheme.primaryContainer, CircleShape
+                            ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                contact.exactName[0].toString(),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(contact.exactName, style = MaterialTheme.typography.titleMedium)
+                            contact.whatsAppNumber?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (state.selectedPerson != null) {
+        TouchActionPanel(
+            person = state.selectedPerson!!,
+            onAction = { event(HomeEvent.TouchSelectAction(it)) },
+            onCancel = { event(HomeEvent.TouchCancel) }
+        )
     }
     state.voice?.let { VoiceInteractionPanel(panel = it, event = event) }
 }

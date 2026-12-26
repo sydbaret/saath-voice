@@ -4,12 +4,16 @@ import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.saath.voice.domain.interaction.canInteract
+import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.permission.PermissionManager
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -29,6 +33,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch { model.loadContacts() }
         render {
             val state by model.state.collectAsStateWithLifecycle()
             HomeScreen(state = state, event = ::handle)
@@ -96,6 +101,10 @@ class MainActivity : AppCompatActivity() {
                 model.dismiss()
                 handle(HomeEvent.Add)
             }
+            is HomeEvent.TouchSelectPerson -> model.touchSelectPerson(event.personId)
+            is HomeEvent.TouchSelectAction -> model.touchSelectAction(event.action)
+            HomeEvent.TouchConfirm -> model.touchConfirm()
+            HomeEvent.TouchCancel -> model.touchCancel()
             HomeEvent.Stop -> model.dismiss()
             HomeEvent.Permissions -> {
                 if (model.state.value.voice?.finished != true) return
@@ -123,4 +132,8 @@ internal sealed interface HomeEvent {
     data object Permissions : HomeEvent
     data object Retry : HomeEvent
     data object Create : HomeEvent
+    data class TouchSelectPerson(val personId: String) : HomeEvent
+    data class TouchSelectAction(val action: CommandType) : HomeEvent
+    data object TouchConfirm : HomeEvent
+    data object TouchCancel : HomeEvent
 }

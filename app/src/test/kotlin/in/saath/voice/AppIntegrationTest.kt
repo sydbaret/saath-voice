@@ -82,7 +82,7 @@ class AppIntegrationTest {
         }
         val manager = VoiceInteractionManager(app, speech, graph.get(), navigate,
             mock(SpeechSynthesisProvider::class.java), graph.get(), mock(AudioPlaybackManager::class.java))
-        val home = HomeViewModel(graph.get(), repository, graph.get<BackendConnectionManager>(), manager)
+        val home = HomeViewModel(graph.get(), repository, graph.get<BackendConnectionManager>(), manager, navigate)
         val main = shadowOf(Looper.getMainLooper())
         try {
             val contact = Contact("Test Person", nicknamesList = listOf("Mini"))
@@ -129,7 +129,7 @@ class AppIntegrationTest {
         }
         val manager = VoiceInteractionManager(app, speech, graph.get(), navigate,
             mock(SpeechSynthesisProvider::class.java), graph.get(), mock(AudioPlaybackManager::class.java))
-        val home = HomeViewModel(graph.get(), repository, graph.get<BackendConnectionManager>(), manager)
+        val home = HomeViewModel(graph.get(), repository, graph.get<BackendConnectionManager>(), manager, navigate)
         val main = shadowOf(Looper.getMainLooper())
         fun question() = home.state.value.voice as VoicePanel.Question
         fun answer(reply: Reply) = home.answer(question().options.revision, reply)
