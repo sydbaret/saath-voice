@@ -6,6 +6,8 @@ enum class CommandType {
     CALL,
     VOICE_CALL,
     VIDEO_CALL,
+    CHOOSE_PHOTO,
+    SHARE_PHOTO,
     CANCEL,
     UNKNOWN
 }

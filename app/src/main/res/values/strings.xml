@@ -47,4 +47,11 @@
     <string name="str_confirmation_retry">Please say yes or no.</string>
     <string name="str_microphone_required">Microphone permission required.</string>
     <string name="str_navigation_cancelled">Navigation cancelled.</string>
+    <string name="language_kn">Kannada</string>
+    <string name="language_ta">Tamil</string>
+    <string name="language_te">Telugu</string>
+    <string name="language_or">Odia</string>
+    <string name="language_ml">Malayalam</string>
+    <string name="language_pa">Punjabi</string>
+    <string name="language_as">Assamese</string>
 </resources>

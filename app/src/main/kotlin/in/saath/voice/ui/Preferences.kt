@@ -67,6 +67,13 @@ internal val Language.label: Int
         Language.BENGALI -> R.string.language_bn
         Language.HINDI -> R.string.language_hi
         Language.ENGLISH -> R.string.language_en
+        Language.KANADA -> R.string.language_kn
+        Language.TAMIL -> R.string.language_ta
+        Language.TELGU -> R.string.language_te
+        Language.ODIA -> R.string.language_or
+        Language.MALYALAM -> R.string.language_ml
+        Language.PUNJABI -> R.string.language_pa
+        Language.ASSAMESE -> R.string.language_as
     }
 
 internal class LanguageViewModel(private val languages: LanguageManager) : ViewModel() {

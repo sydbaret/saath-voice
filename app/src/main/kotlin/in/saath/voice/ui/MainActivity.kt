@@ -2,6 +2,7 @@ package `in`.saath.voice.ui
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.lifecycle.lifecycleScope
@@ -29,6 +30,11 @@ class MainActivity : AppCompatActivity() {
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         // Runtime permission results can arrive before the activity is resumed.
         if (resumed) model.permissionResult(it, !canInteract()) else pendingResult = it
+    }
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null && canInteract()) {
+            model.onPhotoPicked(uri)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,8 +110,30 @@ class MainActivity : AppCompatActivity() {
             }
             is HomeEvent.TouchSelectPerson -> model.touchSelectPerson(event.personId)
             is HomeEvent.TouchSelectAction -> model.touchSelectAction(event.action)
+            is HomeEvent.TouchSelectPhoto -> {
+                model.touchSelectPhoto(event.personId)
+                if (model.state.value.selectedPerson != null && canInteract()) {
+                    photoPicker.launch(arrayOf("image/*"))
+                }
+            }
+            is HomeEvent.TouchSelectAction -> model.touchSelectAction(event.action)
             HomeEvent.TouchConfirm -> model.touchConfirm()
             HomeEvent.TouchCancel -> model.touchCancel()
+            HomeEvent.PhotoCancel -> model.dismissPhotoPreview()
+            HomeEvent.PhotoShare -> {
+                val preview = model.state.value.photoPreview
+                if (preview != null && canInteract()) {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_STREAM, preview.uri)
+                        putExtra(Intent.EXTRA_TEXT, "Sharing with ${preview.person.exactName}")
+                        setPackage("com.whatsapp")
+                    }
+                    startActivity(intent)
+                }
+            }
+            HomeEvent.PhotoChanged -> model.dismissPhotoPreview()
+            HomeEvent.PhotoPersonChanged -> model.dismissPhotoPreview()
             HomeEvent.Stop -> model.dismiss()
             HomeEvent.Permissions -> {
                 if (model.state.value.voice?.finished != true) return
@@ -135,6 +163,11 @@ internal sealed interface HomeEvent {
     data object Create : HomeEvent
     data class TouchSelectPerson(val personId: String) : HomeEvent
     data class TouchSelectAction(val action: CommandType) : HomeEvent
+    data class TouchSelectPhoto(val personId: String) : HomeEvent
     data object TouchConfirm : HomeEvent
     data object TouchCancel : HomeEvent
+    data object PhotoCancel : HomeEvent
+    data object PhotoShare : HomeEvent
+    data object PhotoChanged : HomeEvent
+    data object PhotoPersonChanged : HomeEvent
 }

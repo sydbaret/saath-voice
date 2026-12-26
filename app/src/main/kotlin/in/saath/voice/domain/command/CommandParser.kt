@@ -41,6 +41,7 @@ class CommandParser(
     // Existing parsers must respect edited preferences without rebuilding every regex on each turn.
     private fun terms(): Lexicon {
         val latest = with(vocabulary) {
+            val photoKeywords = setOf("photo", "तस्वीर", "फोटो", "ছবি")
             Lexicon(
                 defaultPlatform.lowercase(),
                 relationshipKeywords.mapTo(mutableSetOf(), VoiceVocabulary::normalize),
@@ -51,6 +52,7 @@ class CommandParser(
                     callKeywords to CommandType.CALL,
                     findKeywords to CommandType.FIND,
                     openChatKeywords to CommandType.OPEN_CHAT,
+                    photoKeywords to CommandType.CHOOSE_PHOTO,
                     stopWords to null
                 ), negationKeywords + (VoiceVocabulary.negative - cancelKeywords)
             )
@@ -129,6 +131,7 @@ class CommandParser(
             actions == setOf(CommandType.FIND, CommandType.OPEN_CHAT) -> CommandType.FIND
             actions == setOf(CommandType.CALL, CommandType.VOICE_CALL) -> CommandType.VOICE_CALL
             actions == setOf(CommandType.CALL, CommandType.VIDEO_CALL) -> CommandType.VIDEO_CALL
+            CommandType.CHOOSE_PHOTO in actions -> CommandType.CHOOSE_PHOTO
             else -> actions.singleOrNull() ?: CommandType.UNKNOWN
         }
         val actionable = (keepRecipient && actions.isEmpty()) || (action != CommandType.UNKNOWN && action != CommandType.CANCEL)
@@ -143,8 +146,15 @@ class CommandParser(
     fun resolve(rawInput: String) = resolve(parse(rawInput))
 
     private fun languageOf(input: String) = when {
+        input.any { it in '\u0980'..'\u09ff' } -> "as"
         input.any { it in '\u0900'..'\u097f' } -> "hi"
         input.any { it in '\u0980'..'\u09ff' } -> "bn"
+        input.any { it in '\u0B80'..'\u0BFF' } -> "ta"
+        input.any { it in '\u0C00'..'\u0C7F' } -> "te"
+        input.any { it in '\u0C80'..'\u0CFF' } -> "kn"
+        input.any { it in '\u0B00'..'\u0B7F' } -> "or"
+        input.any { it in '\u0D00'..'\u0D7F' } -> "ml"
+        input.any { it in '\u0A00'..'\u0A7F' } -> "pa"
         input.any { it.isLetter() } -> "en"
         else -> "unknown"
     }

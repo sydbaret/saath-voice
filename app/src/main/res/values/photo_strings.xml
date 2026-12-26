@@ -1,0 +1,15 @@
+<resources>
+    <string name="photo_choose">Choose photo</string>
+    <string name="photo_preview_title">Review photo</string>
+    <string name="photo_preview_subtitle">Share with %1$s</string>
+    <string name="photo_change_photo">Change photo</string>
+    <string name="photo_change_person">Change person</string>
+    <string name="photo_continue">Continue to WhatsApp</string>
+    <string name="photo_cancel">Cancel</string>
+    <string name="photo_preview_uri">URI: %1$s</string>
+    <string name="photo_missing">No photo selected.</string>
+    <string name="photo_large">Photo is large. Saving a copy.</string>
+    <string name="photo_revoked">Photo access was revoked.</string>
+    <string name="photo_orientation">Photo orientation may differ.</string>
+    <string name="photo_share_hint">WhatsApp may ask you to choose the person again.</string>
+</resources>

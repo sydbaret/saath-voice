@@ -31,9 +31,16 @@ public class LanguageManager {
     }
 
     private static Language supported(String code) {
+        if ("as".equals(code)) return Language.ASSAMESE;
         if ("bn".equals(code)) return Language.BENGALI;
         if ("hi".equals(code)) return Language.HINDI;
         if ("en".equals(code)) return Language.ENGLISH;
+        if ("kn".equals(code)) return Language.KANADA;
+        if ("ta".equals(code)) return Language.TAMIL;
+        if ("te".equals(code)) return Language.TELGU;
+        if ("or".equals(code)) return Language.ODIA;
+        if ("ml".equals(code)) return Language.MALYALAM;
+        if ("pa".equals(code)) return Language.PUNJABI;
         return null;
     }
 

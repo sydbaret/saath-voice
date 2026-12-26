@@ -2,6 +2,7 @@ package `in`.saath.voice.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
 import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.domain.ContactRepository
@@ -29,6 +30,11 @@ import kotlinx.coroutines.launch
 // The main action must not switch from Add to Speak under the user's finger during startup.
 internal enum class HomeDirectory { Loading, Empty, Saved, Failed }
 
+internal data class PhotoPreview(
+    val person: Contact,
+    val uri: Uri? = null
+)
+
 internal data class HomeState(
     val language: Language,
     val backend: BackendState,
@@ -36,6 +42,7 @@ internal data class HomeState(
     val directory: HomeDirectory = HomeDirectory.Loading,
     val selectedPerson: Contact? = null,
     val selectedAction: CommandType? = null,
+    val photoPreview: PhotoPreview? = null,
     val contacts: List<Contact> = emptyList()
 )
 
@@ -259,6 +266,28 @@ internal class HomeViewModel(
                 }
             }
         )
+    }
+
+    fun touchSelectPhoto(personId: String) {
+        val person = contacts.loadAll().firstOrNull { it.id == personId }
+        mutableState.update {
+            it.copy(
+                selectedPerson = person,
+                photoPreview = person?.let { PhotoPreview(it, null) }
+            )
+        }
+    }
+
+    fun onPhotoPicked(uri: Uri) {
+        mutableState.update {
+            it.copy(photoPreview = it.photoPreview?.copy(uri = uri))
+        }
+    }
+
+    fun dismissPhotoPreview() {
+        mutableState.update {
+            it.copy(photoPreview = null, selectedPerson = null, selectedAction = null)
+        }
     }
 
     fun touchCancel() {

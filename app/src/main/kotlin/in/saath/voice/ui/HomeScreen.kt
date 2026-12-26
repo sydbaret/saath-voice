@@ -32,6 +32,7 @@ import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.language.Language
+import `in`.saath.voice.ui.PhotoPreviewDialog
 import `in`.saath.voice.ui.TouchActionPanel
 
 internal enum class HomeAction(val label: Int, val event: HomeEvent) {
@@ -143,9 +144,25 @@ internal fun HomeScreen(state: HomeState, event: (HomeEvent) -> Unit, modifier: 
     if (state.selectedPerson != null) {
         TouchActionPanel(
             person = state.selectedPerson!!,
-            onAction = { event(HomeEvent.TouchSelectAction(it)) },
+            onAction = { action ->
+                if (action == CommandType.CHOOSE_PHOTO) {
+                    event(HomeEvent.TouchSelectPhoto(state.selectedPerson!!.id))
+                } else {
+                    event(HomeEvent.TouchSelectAction(action))
+                }
+            },
             onCancel = { event(HomeEvent.TouchCancel) },
             onLanguage = { event(HomeEvent.Language) }
+        )
+    }
+    state.photoPreview?.let { preview ->
+        PhotoPreviewDialog(
+            person = preview.person,
+            uri = preview.uri,
+            onChangePhoto = { event(HomeEvent.PhotoCancel) },
+            onChangePerson = { event(HomeEvent.PhotoCancel) },
+            onContinue = { event(HomeEvent.PhotoShare) },
+            onCancel = { event(HomeEvent.PhotoCancel) }
         )
     }
     state.voice?.let { VoiceInteractionPanel(panel = it, event = event) }
