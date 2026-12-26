@@ -95,16 +95,19 @@ class AudioRecorder(
             check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             val start = SystemClock.elapsedRealtime()
             val maxDuration = config.maxDurationMs.coerceIn(1_000, 30_000)
+            // A buffered read can cross the deadline. Sarvam limits the WAV duration itself.
+            var remaining = sampleLimit(rate, maxDuration)
             val pause = config.maxPauseMs.coerceAtLeast(250)
             val threshold = config.silenceThreshold
             var lastSpeech: Long? = null
             val bytes = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
             RandomAccessFile(output, "rw").use { wav ->
                 wav.seek(44)
-                while (SystemClock.elapsedRealtime() - start < maxDuration) {
+                while (remaining > 0 && SystemClock.elapsedRealtime() - start < maxDuration) {
                     currentCoroutineContext().ensureActive()
-                    val count = audio.read(samples, 0, samples.size)
+                    val count = audio.read(samples, 0, minOf(samples.size, remaining))
                     if (count <= 0) throw IOException()
+                    remaining -= count
                     bytes.clear()
                     bytes.asShortBuffer().put(samples, 0, count)
                     wav.write(bytes.array(), 0, count * 2)
@@ -129,6 +132,9 @@ class AudioRecorder(
         }
     }
 }
+
+internal fun sampleLimit(sampleRate: Int, durationMs: Int): Int =
+    (sampleRate.toLong() * durationMs / 1_000).toInt()
 
 internal fun hasSpeech(samples: ShortArray, count: Int, threshold: Int): Boolean =
     (0 until count).any { abs(samples[it].toInt()) > threshold }

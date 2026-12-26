@@ -6,6 +6,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AudioRecorderTest {
+    @Test fun limitsRecordedSamplesToTheRequestedDuration() {
+        assertEquals(480_000, sampleLimit(16_000, 30_000))
+        assertEquals(22_072, sampleLimit(22_050, 1_001))
+        assertEquals(2_880_000, sampleLimit(96_000, 30_000))
+    }
+
     @Test fun writesStandardMonoPcmWavHeader() {
         val bytes = wavHeader(16_000, 640)
         val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
