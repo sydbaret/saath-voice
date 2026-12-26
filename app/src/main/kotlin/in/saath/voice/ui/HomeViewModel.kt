@@ -114,7 +114,12 @@ internal class HomeViewModel(
     }
 
     fun refreshLanguage() {
-        mutableState.update { it.copy(language = languages.current) }
+        languages.reconcile()
+        val newLanguage = languages.current
+        mutableState.update { it.copy(language = newLanguage) }
+        if (!voice.isIdle()) {
+            voice.cancel()
+        }
         if (directory?.isActive != true) directory = viewModelScope.launch {
             contacts.contacts.catch { mutableState.update { it.copy(directory = HomeDirectory.Failed) } }
                 .collect { people ->

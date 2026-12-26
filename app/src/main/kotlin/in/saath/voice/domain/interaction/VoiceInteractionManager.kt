@@ -112,12 +112,26 @@ class VoiceInteractionManager internal constructor(
         this.callback = callback
     }
 
-    fun start() {
-        if (state != State.IDLE || callback == null) return
+    fun isIdle(): Boolean = state == State.IDLE
+
+    fun setLanguage(code: String) {
+        if (state != State.IDLE) {
+            cancel()
+        }
+        config.setLanguageCode(code)
+        recreateStrings()
+    }
+
+    private fun recreateStrings() {
         strings = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
             setLocale(Locale.forLanguageTag(config.languageCode))
         })
         prompts = ConversationPrompts(strings, config)
+    }
+
+    fun start() {
+        if (state != State.IDLE || callback == null) return
+        recreateStrings()
         if (!PermissionManager.hasRecordAudio(context)) {
             callback?.onFailure(strings.getString(R.string.str_microphone_required))
             return

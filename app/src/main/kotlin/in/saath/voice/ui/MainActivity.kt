@@ -34,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch { model.loadContacts() }
+        model.refreshLanguage()
         render {
             val state by model.state.collectAsStateWithLifecycle()
             HomeScreen(state = state, event = ::handle)
