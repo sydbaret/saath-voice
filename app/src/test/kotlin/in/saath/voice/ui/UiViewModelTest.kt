@@ -138,7 +138,7 @@ class UiViewModelTest {
     @Test
     fun nicknameRecognitionRequiresReviewAndRejectsCancelledCallbacks() = runTest {
         people.save(Contact("Maya", "", "", "", id = "1"))
-        val vm = ContactEditorViewModel("1", people, speech, parser, SavedStateHandle())
+        val vm = ContactEditorViewModel("1", people, speech, parser, SavedStateHandle(), clock = { testScheduler.currentTime })
         fun editing() = vm.state.value as EditorState.Editing
         val captor = ArgumentCaptor.forClass(SpeechResultListener::class.java)
         vm.requestSpeech(false)
@@ -200,10 +200,58 @@ class UiViewModelTest {
         verify(backend).unpair()
     }
 
+    @Test fun oldDeletionDialogCannotRemoveRenamedPeopleOrNewAdditions() = runTest {
+        val target = Contact("First")
+        people.save(target)
+        val contacts = ContactsViewModel(people)
+        val renamed = target.copy(exactName = "Second")
+        contacts.requestRemoval(Removal.Person(target))
+        people.save(renamed)
+        contacts.confirmRemoval()
+        assertEquals(listOf(renamed), people.loadAll())
+
+        contacts.requestRemoval(Removal.All)
+        val added = Contact("Third")
+        people.save(added)
+        contacts.confirmRemoval()
+        assertEquals(listOf(renamed, added), people.loadAll())
+        contacts.requestRemoval(Removal.All)
+        contacts.confirmRemoval()
+        assertTrue(people.loadAll().isEmpty())
+    }
+
+    @Test fun cancelledDeletionLeavesTheConfirmationUsable() = runTest {
+        val target = Contact("First")
+        people.save(target)
+        val contacts = ContactsViewModel(people)
+        contacts.requestRemoval(Removal.Person(target))
+        people.deleteFailure = CancellationException()
+        contacts.confirmRemoval()
+        assertEquals(listOf(target), people.loadAll())
+        val failed = contacts.state.value as ContactsState.Ready
+        assertFalse(failed.deleting)
+        assertTrue(failed.deleteFailed)
+        people.deleteFailure = null
+        contacts.confirmRemoval()
+        assertTrue(people.loadAll().isEmpty())
+    }
+
+    @Test fun deletionOfLastFilteredPersonResetsHiddenQueryForNextCreation() = runTest {
+        val target = Contact("First")
+        people.save(target)
+        val contacts = ContactsViewModel(people)
+        contacts.search("First")
+        contacts.requestRemoval(Removal.Person(target))
+        contacts.confirmRemoval()
+        val created = Contact("Second")
+        people.save(created)
+        assertEquals(listOf(created), (contacts.state.value as ContactsState.Ready).filtered)
+    }
+
     @Test fun teachingUsesTheCallResolverOnProbeAndSave() = runTest {
         val owner = Contact("A", id = "1")
         people.save(owner)
-        val vm = ContactEditorViewModel(owner.id, people, speech, parser, SavedStateHandle())
+        val vm = ContactEditorViewModel(owner.id, people, speech, parser, SavedStateHandle(), clock = { testScheduler.currentTime })
         fun editing() = vm.state.value as EditorState.Editing
         vm.addNickname("মা")
         assertEquals(listOf("মা"), editing().draft.nicknames)
@@ -218,10 +266,16 @@ class UiViewModelTest {
         vm.save()
         assertEquals(R.string.nickname_conflict, editing().error)
         assertTrue(people.loadAll().first { it.id == "1" }.nicknamesList.isEmpty())
+        vm.change(editing().draft.copy(newNickname = "माया"))
+        assertNull(editing().error)
         vm.addNickname("माया")
         assertEquals(R.string.nickname_conflict, editing().error)
+        assertEquals(listOf("মা"), editing().draft.nicknames)
+        vm.change(editing().draft.copy(newNickname = "the"))
+        assertNull(editing().error)
         vm.addNickname("the")
         assertEquals(R.string.nickname_conflict, editing().error)
+        assertEquals(listOf("মা"), editing().draft.nicknames)
     }
 
     @Test fun newDisplayNameCannotStealAnotherPersonsSpokenNameOrRelationship() = runTest {
@@ -238,7 +292,7 @@ class UiViewModelTest {
     @Test fun savedDraftSurvivesRecreationWithoutResumingSpeechOrOverwritingDeletedRecord() = runTest {
         people.save(Contact("A", id = "1"))
         val saved = SavedStateHandle()
-        val vm = ContactEditorViewModel("1", people, speech, parser, saved)
+        val vm = ContactEditorViewModel("1", people, speech, parser, saved, clock = { testScheduler.currentTime })
         vm.change(ContactDraft(exactName = "Edited", newNickname = "Mini"))
         vm.requestSpeech(false)
         vm.permissionResult(true)
@@ -257,7 +311,7 @@ class UiViewModelTest {
 
     @Test fun nicknamePermissionLossAndTimeoutNeverTeachALateResult() = runTest {
         people.save(Contact("A", id = "1"))
-        val vm = ContactEditorViewModel("1", people, speech, parser, SavedStateHandle())
+        val vm = ContactEditorViewModel("1", people, speech, parser, SavedStateHandle(), clock = { testScheduler.currentTime })
         fun editing() = vm.state.value as EditorState.Editing
         vm.requestSpeech(false)
         vm.permissionResult(false)
@@ -282,7 +336,7 @@ class UiViewModelTest {
     }
 
     @Test fun latePermissionLoadAndNicknameCallbacksCannotStartAfterAbandonment() = runTest {
-        val vm = HomeViewModel(language, people, backend, voice)
+        val vm = HomeViewModel(language, people, backend, voice, clock = { testScheduler.currentTime })
         assertTrue(vm.requestPermission())
         vm.foregroundLost()
         vm.permissionResult(true, false)
@@ -297,7 +351,7 @@ class UiViewModelTest {
         people.snapshots.value = emptyList()
         verify(voice, never()).start()
 
-        val editor = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle())
+        val editor = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle(), clock = { testScheduler.currentTime })
         assertTrue(editor.requestSpeech(false))
         assertFalse(editor.requestSpeech(true))
         editor.foregroundLost()
@@ -321,7 +375,7 @@ class UiViewModelTest {
     }
 
     @Test fun restoredLockedOrDuplicatePermissionResultsNeverStartASecondCapture() = runTest {
-        val model = HomeViewModel(language, people, backend, voice)
+        val model = HomeViewModel(language, people, backend, voice, clock = { testScheduler.currentTime })
         model.permissionResult(granted = true, locked = false)
         assertTrue(model.requestPermission())
         assertFalse(model.requestPermission())
@@ -541,6 +595,7 @@ class UiViewModelTest {
 
     private class FakeContacts : ContactRepository {
         var saveFailure: Exception? = null
+        var deleteFailure: Exception? = null
         var readFailure: Exception? = null
         val snapshots = MutableStateFlow<List<Contact>?>(emptyList())
         override val contacts = snapshots.filterNotNull()
@@ -560,12 +615,15 @@ class UiViewModelTest {
             validate(loadAll().filterNot { it.id == replacement.id } + replacement)
             save(replacement)
         }
-        override suspend fun delete(contactId: String): Int {
+        override suspend fun delete(contactId: String, expected: Contact?): Int {
+            deleteFailure?.let { throw it }
+            if (expected != null && loadAll().find { it.id == contactId } != expected) throw StaleContact()
             val count = loadAll().size
             snapshots.value = loadAll().filterNot { it.id == contactId }
             return count - loadAll().size
         }
-        override suspend fun clear() {
+        override suspend fun clear(expected: List<Contact>?) {
+            if (expected != null && loadAll() != expected) throw StaleContact()
             snapshots.value = emptyList()
         }
     }

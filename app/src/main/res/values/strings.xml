@@ -40,7 +40,7 @@
     <string name="voice_provider_label">Voice service</string>
     <string name="voice_provider_android">Android speech</string>
     <string name="voice_provider_sarvam">Sarvam AI</string>
-    <string name="voice_explanation">To use Sarvam, connect your phone to a computer running the Saath bridge. The bridge sends voice clips and spoken prompts, including names, to Sarvam for processing.</string>
+    <string name="voice_explanation">Android speech may send audio to your speech provider. If you connect to Sarvam, the computer sends voice clips and prompts to Sarvam. Prompts may include names, relationships and the last four digits of a linked number.</string>
     <string name="btn_settings">Settings</string>
     <string name="btn_disconnect">Disconnect and use Android speech</string>
     <string name="btn_unpair">Forget this computer and use Android speech</string>

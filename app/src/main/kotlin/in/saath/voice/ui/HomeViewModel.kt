@@ -7,6 +7,7 @@ import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.domain.ContactRepository
 import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.domain.interaction.PromptOptions
+import `in`.saath.voice.domain.interaction.ElapsedClock
 import `in`.saath.voice.domain.interaction.VoiceInteractionManager
 import `in`.saath.voice.domain.interaction.Recovery
 import kotlinx.coroutines.flow.catch
@@ -67,15 +68,21 @@ internal sealed interface Reply {
     data class Select(val id: String) : Reply
 }
 
+// Coroutine delays pause in deep sleep. Check elapsed time again before either microphone starts.
+internal const val PERMISSION_WINDOW_MS = 30_000L
+internal val deviceClock = ElapsedClock(android.os.SystemClock::elapsedRealtime)
+
 internal class HomeViewModel(
     private val languages: LanguageManager,
     private val contacts: ContactRepository,
     backend: BackendConnectionManager,
-    private val voice: VoiceInteractionManager
+    private val voice: VoiceInteractionManager,
+    private val clock: ElapsedClock = deviceClock
 ) : ViewModel(), VoiceInteractionManager.InteractionCallback {
     private val mutableState = MutableStateFlow(HomeState(languages.current, backend.state.value))
     val state = mutableState.asStateFlow()
     private var permissionDeadline: Job? = null
+    private var permissionExpires = 0L
     private var starting: Job? = null
     private var directory: Job? = null
 
@@ -108,8 +115,9 @@ internal class HomeViewModel(
     // death must never open the microphone without a fresh user request.
     fun requestPermission(): Boolean {
         if (permissionDeadline != null || state.value.voice?.finished == false) return false
+        permissionExpires = clock.nowMs() + PERMISSION_WINDOW_MS
         permissionDeadline = viewModelScope.launch {
-            delay(30_000)
+            delay(PERMISSION_WINDOW_MS)
             permissionDeadline = null
             show(VoicePanel.PermissionDenied)
         }
@@ -124,7 +132,7 @@ internal class HomeViewModel(
     fun permissionResult(granted: Boolean, locked: Boolean) {
         if (permissionDeadline == null) return
         clearPermission()
-        if (!locked) start(granted)
+        if (!locked && clock.nowMs() < permissionExpires) start(granted)
     }
 
     fun start(granted: Boolean) {

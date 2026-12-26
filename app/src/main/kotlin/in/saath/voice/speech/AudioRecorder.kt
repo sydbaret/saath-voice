@@ -139,6 +139,7 @@ internal suspend fun capturePcm(
     val threshold = config.silenceThreshold
     val samples = ShortArray(FRAME)
     val bytes = ByteBuffer.allocate(FRAME * 2).order(ByteOrder.LITTLE_ENDIAN)
+    val pcm = bytes.asShortBuffer()
     var remaining = sampleLimit(RATE, duration)
     var lastSpeech: Long? = null
 
@@ -160,7 +161,8 @@ internal suspend fun capturePcm(
                     continue
                 }
                 remaining -= count
-                bytes.asShortBuffer().put(samples, 0, count)
+                pcm.clear()
+                pcm.put(samples, 0, count)
                 wav.write(bytes.array(), 0, count * 2)
                 val at = now()
                 val previous = lastSpeech

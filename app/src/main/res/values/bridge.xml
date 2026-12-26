@@ -1,5 +1,5 @@
 <resources>
-    <string name="bridge_steps">Choose Saath-bridge.txt from Downloads, then enter the code on your computer. Never enter your API key here.</string>
+    <string name="bridge_steps">Choose Saath-bridge.txt from Downloads, then enter the code shown on your computer here. Never enter your API key.</string>
     <string name="bridge_choose">Choose bridge certificate</string>
     <string name="bridge_change">Change bridge certificate</string>
     <string name="bridge_code">8-digit pairing code</string>

@@ -1,17 +1,52 @@
 package `in`.saath.voice.backend
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import `in`.saath.voice.speech.MAX_WAV
 import `in`.saath.voice.speech.SpeechException
 import `in`.saath.voice.speech.SpeechFailure
+import `in`.saath.voice.speech.validatePromptWav
 import `in`.saath.voice.speech.wavHeader
 import okhttp3.Interceptor
 import okhttp3.Response
+import okhttp3.ResponseBody
+import retrofit2.Converter
 import retrofit2.HttpException
+import retrofit2.Retrofit
 import java.io.File
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import java.io.InputStreamReader
+import java.lang.reflect.Type
 import java.util.Base64
+
+/** Read each top-level field once. Gson's default tree adapter silently replaces an earlier
+ * transcript or authorization field if the same key occurs twice. */
+internal object BridgeResponseConverter : Converter.Factory() {
+    override fun responseBodyConverter(type: Type, annotations: Array<Annotation>, retrofit: Retrofit):
+        Converter<ResponseBody, JsonObject>? {
+        if (type != JsonObject::class.java) return null
+        return Converter { body ->
+            // Protocol 2 uses UTF-8 JSON. A replacement character can hide a damaged error key.
+            JsonReader(InputStreamReader(body.byteStream(), Charsets.UTF_8.newDecoder())).use { reader ->
+                reader.strictness = Strictness.STRICT
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+                reader.beginObject()
+                val result = JsonObject()
+                while (reader.hasNext()) {
+                    val name = reader.nextName()
+                    if (result.has(name)) throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+                    result.add(name, JsonParser.parseReader(reader))
+                }
+                reader.endObject()
+                if (reader.peek() != JsonToken.END_DOCUMENT) throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+                result
+            }
+        }
+    }
+}
 
 /** Application interceptor sees decompressed bytes, including responses with no Content-Length. */
 internal class SpeechResponseLimit : Interceptor {
@@ -22,6 +57,11 @@ internal class SpeechResponseLimit : Interceptor {
             12L * 1024 * 1024
         } else 64L * 1024
         try {
+            // Retrofit treats every 2xx as success, including partial speech responses.
+            val expected = if (response.request.method == "DELETE") 204 else 200
+            if (response.isSuccessful && response.code != expected) {
+                throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+            }
             // Probe at most one byte above the cap before Retrofit or its error converter reads the body.
             if (body.contentLength() > limit || body.source().request(limit + 1)) {
                 throw SpeechException(SpeechFailure.INVALID_RESPONSE)
@@ -70,8 +110,6 @@ internal fun validateRecording(file: File) {
     if (!bytes.contentEquals(expected)) throw SpeechException(SpeechFailure.INVALID_RESPONSE)
 }
 
-private const val MAX_WAV = 8 * 1024 * 1024
-
 internal fun decodePrompt(value: String): ByteArray {
     fun invalid(): Nothing = throw SpeechException(SpeechFailure.INVALID_RESPONSE)
     if (value.isEmpty() || value.length % 4 != 0 || value.length > ((MAX_WAV + 2) / 3) * 4) invalid()
@@ -82,41 +120,4 @@ internal fun decodePrompt(value: String): ByteArray {
     }
     validatePromptWav(bytes, requireSignal = false)
     return bytes
-}
-
-// A valid, silent PCM fixture may cross the transport boundary, but it cannot be
-// used as a spoken question. Ignore non-audio metadata when checking the signal.
-internal fun validatePromptWav(bytes: ByteArray, requireSignal: Boolean) {
-    fun invalid(): Nothing = throw SpeechException(SpeechFailure.INVALID_RESPONSE)
-    if (bytes.size !in 46..MAX_WAV) invalid()
-    val wav = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-    fun tag(offset: Int) = String(bytes, offset, 4, Charsets.US_ASCII)
-    if (tag(0) != "RIFF" || wav.getInt(4) != bytes.size - 8 || tag(8) != "WAVE") invalid()
-    var position = 12
-    var sampleRate = 0
-    var audioBytes = 0
-    while (position < bytes.size) {
-        if (bytes.size - position < 8) invalid()
-        val id = tag(position)
-        val size = wav.getInt(position + 4)
-        position += 8
-        if (size < 0 || size > bytes.size - position) invalid()
-        when (id) {
-            "fmt " -> {
-                if (size < 16 || sampleRate != 0) invalid()
-                sampleRate = wav.getInt(position + 4)
-                if (sampleRate !in 8_000..48_000 || wav.getShort(position).toInt() != 1 ||
-                    wav.getShort(position + 2).toInt() != 1 || wav.getInt(position + 8) != sampleRate * 2 ||
-                    wav.getShort(position + 12).toInt() != 2 || wav.getShort(position + 14).toInt() != 16) invalid()
-            }
-            "data" -> {
-                if (sampleRate == 0 || audioBytes != 0 || size <= 0 || size % 2 != 0 ||
-                    size > 90 * sampleRate * 2) invalid()
-                if (requireSignal && (position until position + size).all { bytes[it] == 0.toByte() }) invalid()
-                audioBytes = size
-            }
-        }
-        position += size + (size and 1)
-    }
-    if (position != bytes.size || audioBytes == 0) invalid()
 }

@@ -32,7 +32,9 @@ internal data class Conversation(
 
     fun select(id: String): Conversation? {
         val choice = candidates.singleOrNull { it.id == id } ?: return null
-        return copy(person = choice)
+        // An explicit numbered or tapped choice binds the ID, just like a directory tap.
+        // Subsequent action changes must not re-interpret the partial search as a call.
+        return copy(person = choice, query = null, candidates = emptyList())
     }
 
     fun withAction(type: CommandType): Conversation = copy(action = type)

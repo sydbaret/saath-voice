@@ -1,3 +1,5 @@
+import com.android.build.api.variant.HostTestBuilder
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -31,6 +33,12 @@ android {
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
+  }
+}
+androidComponents {
+  // AGP 9 otherwise creates host tests only for the instrumented build type.
+  beforeVariants(selector().withBuildType("release")) {
+    it.hostTests.getValue(HostTestBuilder.UNIT_TEST_TYPE).enable = true
   }
 }
 ksp {

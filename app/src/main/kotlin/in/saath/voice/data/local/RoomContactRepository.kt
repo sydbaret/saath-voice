@@ -21,6 +21,24 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+private const val ROOM_REPAIR = "room:"
+
+// Keep a damaged row in place until its replacement commits. Corrupt nickname
+// data must neither block the directory nor silently become a voice alias.
+private fun ContactRow.readForDirectory(repairs: MutableList<ContactRepair>): Contact? {
+    val names = try {
+        NicknameStorage.decode(nicknames)
+    } catch (_: RuntimeException) {
+        null
+    }
+    val person = toContact(names.orEmpty())
+    if (names != null && id.isNotBlank() && Contact.hasDisplayName(exactName)) return person
+    val source = listOfNotNull(exactName, spokenName, hindiPronunciation, bengaliPronunciation,
+        nicknames, relationships, languageVariations, whatsAppNumber).joinToString("\n")
+    repairs += ContactRepair(ROOM_REPAIR + id, person, source)
+    return null
+}
+
 class RoomContactRepository(
     private val database: ContactDatabase,
     private val legacy: SharedPreferences
@@ -45,6 +63,7 @@ class RoomContactRepository(
                 if (snapshots.value != null) return@withLock
                 val imported = dao.imported()
                 val priorKeys = dao.pendingRepairs().toSet()
+                val repairs = mutableListOf<ContactRepair>()
                 if (!imported || priorKeys.isNotEmpty()) {
                     val source = LegacyImport(
                         legacy, imported || allowUnreadable,
@@ -55,10 +74,12 @@ class RoomContactRepository(
                         source.repairs.forEach { dao.markImported(CompletedImport(it.key)) }
                         dao.markImported(CompletedImport("contact_prefs"))
                     }
-                    pending.value = source.repairs.filter { !imported || it.key in priorKeys }
+                    repairs += source.repairs.filter { !imported || it.key in priorKeys }
                 }
-                if (pending.value.isEmpty() && priorKeys.isEmpty()) clearLegacy()
-                snapshots.value = Collections.unmodifiableList(dao.all().map(ContactRow::toContact))
+                if (repairs.isEmpty() && priorKeys.isEmpty()) clearLegacy()
+                val directory = dao.all().mapNotNull { it.readForDirectory(repairs) }
+                pending.value = repairs
+                snapshots.value = Collections.unmodifiableList(directory)
             }
         }
     }
@@ -88,28 +109,39 @@ class RoomContactRepository(
                         (original != null && original.id != row.id)) throw StaleContact()
                     validate(next)
                 }
+                if (repairKey != null) {
+                    if (pending.value.none { it.key == repairKey }) throw StaleContact()
+                    val removed = if (repairKey.startsWith(ROOM_REPAIR)) {
+                        dao.delete(repairKey.removePrefix(ROOM_REPAIR))
+                    } else dao.finishRepair(repairKey)
+                    if (removed != 1) throw StaleContact()
+                }
                 if (row.whatsAppNumber != null && dao.numberInUse(row.whatsAppNumber, row.id)) {
                     throw DuplicateWhatsAppNumber()
-                }
-                if (repairKey != null) {
-                    if (!repairKey.startsWith("repair:") || dao.finishRepair(repairKey) != 1) throw StaleContact()
                 }
                 dao.save(row)
             }
             if (repairKey != null) {
                 pending.value = pending.value.filterNot { it.key == repairKey }
-                if (pending.value.isEmpty()) clearLegacy()
+                if (pending.value.none { it.key.startsWith("repair:") }) clearLegacy()
             }
             Unit to next
         }
     }
 
-    override suspend fun delete(contactId: String) = update { current ->
-        dao.delete(contactId) to current.filterNot { it.id == contactId }
+    override suspend fun delete(contactId: String, expected: Contact?) = update { current ->
+        val contact = current.find { it.id == contactId }
+        if (expected != null && expected != contact) throw StaleContact()
+        if (contact == null) 0 to current else dao.delete(contactId) to current.filterNot { it.id == contactId }
     }
 
-    override suspend fun clear() = update {
-        dao.clear() to emptyList<Contact>()
+    override suspend fun clear(expected: List<Contact>?) = update { current ->
+        if (expected != null && expected != current) throw StaleContact()
+        if (pending.value.any { it.key.startsWith(ROOM_REPAIR) }) {
+            // Delete only the visible directory. Repairs still need an explicit decision.
+            database.withTransaction { current.forEach { dao.delete(it.id) } }
+        } else dao.clear()
+        Unit to emptyList<Contact>()
     }
 
     // Once a write starts, publish the committed state even if its Activity was closed.

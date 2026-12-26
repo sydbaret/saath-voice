@@ -134,6 +134,26 @@ class BackendClientTest {
         assertEquals(1, server.requestCount)
     }
 
+    @Test fun invalidProtocolCannotReceiveAPairingCode() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"protocol":2.5,"status":"ok","speechAvailable":"true"}"""))
+        server.enqueue(MockResponse().setBody("""{"credential":"dummy"}"""))
+        connection.connect(certificate, code)
+        val failed = withTimeout(5000) { connection.state.first { !it.connecting } }
+        assertEquals(BridgeIssue.INCOMPATIBLE, failed.issue)
+        assertFalse(failed.connected)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun errorWithCredentialCannotActivateSpeech() = runBlocking {
+        server.enqueue(MockResponse().setBody(healthy))
+        server.enqueue(MockResponse().setBody("""{"error":"denied","credential":"dummy"}"""))
+        connection.connect(certificate, code)
+        val failed = withTimeout(5000) { connection.state.first { !it.connecting } }
+        assertEquals(BridgeIssue.INCOMPATIBLE, failed.issue)
+        assertFalse(failed.connected)
+        assertNull(client.current)
+    }
+
     private fun authenticate() = runBlocking {
         server.enqueue(MockResponse().setBody(healthy))
         server.enqueue(MockResponse().setBody("""{"credential":"dummy"}"""))
@@ -170,6 +190,69 @@ class BackendClientTest {
             }
             repeat(2) { assertEquals("/speech-to-text", server.takeRequest().path) }
             assertEquals(4, server.requestCount)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun conflictingTranscriptKeysCannotBeTreatedAsConsent() {
+        authenticate()
+        val file = File.createTempFile("test-input", ".wav").apply { writeBytes(pcm) }
+        try {
+            server.enqueue(MockResponse().setBody("""{"transcript":"no","transcript":"yes"}"""))
+            val pending = client.speechToTextMultipart(file, "hi-IN", "saaras:v4", "transcribe")
+            val failure = assertThrows(ExecutionException::class.java) { pending.get(5, TimeUnit.SECONDS) }
+            assertEquals(SpeechFailure.INVALID_RESPONSE, SpeechFailure.from(failure))
+            assertEquals(3, server.requestCount)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun invalidUtf8CannotBeRepairedIntoAnApproval() {
+        authenticate()
+        val file = File.createTempFile("test-input", ".wav").apply { writeBytes(pcm) }
+        try {
+            // An invalid key could hide an error while leaving the affirmative intact.
+            val malformed = okio.Buffer().writeUtf8("{\"err").writeByte(0xff)
+                .writeUtf8("or\":true,\"transcript\":\"yes\"}")
+            server.enqueue(MockResponse().setBody(malformed))
+            val pending = client.speechToTextMultipart(file, "bn-IN", "saaras:v4", "transcribe")
+            val failure = assertThrows(ExecutionException::class.java) { pending.get(5, TimeUnit.SECONDS) }
+            assertEquals(SpeechFailure.INVALID_RESPONSE, SpeechFailure.from(failure))
+            assertTrue(connection.state.value.connected)
+            assertEquals(3, server.requestCount)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun losingBridgeDuringSpeechPausesNewRequestsWithoutWaitingForMonitor() {
+        authenticate()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        val pending = client.textToSpeechBulbul("test", "hi-IN", "priya", 1.0, "wav", 3000)
+        assertTrue(runCatching { pending.get(5, TimeUnit.SECONDS) }.isFailure)
+        val lost = runBlocking { withTimeout(3000) { connection.state.first { !it.connected } } }
+        assertEquals(BridgeIssue.UNREACHABLE, lost.issue)
+        assertEquals("saaras", lost.provider)
+        assertFalse(lost.speechReady)
+        assertNull(client.current)
+        val newRequest = client.textToSpeechBulbul("test", "hi-IN", "priya", 1.0, "wav", 3000)
+        val failure = assertThrows(ExecutionException::class.java) { newRequest.get(5, TimeUnit.SECONDS) }
+        assertEquals(SpeechFailure.DISCONNECTED, SpeechFailure.from(failure))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun partialHttpResponseCannotBecomeAnApproval() {
+        authenticate()
+        val file = File.createTempFile("test-input", ".wav").apply { writeBytes(pcm) }
+        try {
+            server.enqueue(MockResponse().setResponseCode(206).setBody("""{"transcript":"yes"}"""))
+            val pending = client.speechToTextMultipart(file, "hi-IN", "saaras:v4", "transcribe")
+            val failure = assertThrows(ExecutionException::class.java) { pending.get(5, TimeUnit.SECONDS) }
+            assertEquals(SpeechFailure.INVALID_RESPONSE, SpeechFailure.from(failure))
+            assertEquals(3, server.requestCount)
+            assertTrue(connection.state.value.connected)
         } finally {
             file.delete()
         }
@@ -216,7 +299,8 @@ class BackendClientTest {
         assertEquals("/text-to-speech", server.takeRequest().path)
         assertEquals(3, server.requestCount)
         authenticate()
-        client.onExpired(stale)
+        client.onSessionLost(stale, BridgeIssue.EXPIRED)
+        client.onSessionLost(stale, BridgeIssue.UNREACHABLE)
         assertTrue(connection.state.value.connected)
         assertNotSame(stale, client.current)
     }
@@ -240,6 +324,20 @@ class BackendClientTest {
         connection.disconnect()
         assertTrue(connection.state.value.speechReady)
         assertEquals("android", connection.state.value.provider)
+    }
+
+    @Test fun failedOrMalformedSessionCheckCannotKeepSpeechActive() = runBlocking {
+        authenticate()
+        server.enqueue(MockResponse().setBody("""{"active":"true","error":"expired"}"""))
+        connection.setForeground(true)
+        try {
+            val lost = withTimeout(3000) { connection.state.first { !it.connected } }
+            assertFalse(lost.speechReady)
+            assertEquals(BridgeIssue.EXPIRED, lost.issue)
+            assertNull(client.current)
+        } finally {
+            connection.setForeground(false)
+        }
     }
 
     @Test fun unavailableSubscriptionDoesNotAttemptPairing() = runBlocking {

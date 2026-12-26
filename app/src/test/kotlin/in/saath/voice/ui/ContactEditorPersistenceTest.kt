@@ -10,6 +10,7 @@ import `in`.saath.voice.R
 import `in`.saath.voice.config.SpeechConfiguration
 import `in`.saath.voice.data.local.ContactDatabase
 import `in`.saath.voice.data.local.RoomContactRepository
+import `in`.saath.voice.data.local.toRow
 import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.command.CommandParser
 import `in`.saath.voice.domain.command.Resolution
@@ -204,6 +205,102 @@ class ContactEditorPersistenceTest {
         reopen()
         assertEquals(expected.copy(whatsAppNumber = linked.whatsAppNumber), people.loadAll().single())
         assertFalse(linked.whatsAppNumber in people.loadAll().single().searchTerms)
+    }
+
+    @Test fun malformedRoomNicknameDoesNotBlockOtherPeopleAndNeedsReviewBeforeUse() = runTest {
+        upgrade(1, "'id', 'First', 'Short', 'एक', 'এক', '[{', 'friend', 'Old Text'")
+        val good = Contact("Second")
+        database.contacts().save(good.toRow())
+        assertEquals(listOf(good), people.contacts.first())
+        assertTrue(parser.resolve("call Short").matches.isEmpty())
+        val repair = people.repairs.first().single()
+        assertTrue(repair.source.contains("[{"))
+        people.clear()
+        reopen()
+        assertEquals("[{", database.contacts().find("id")?.nicknames)
+        assertEquals(repair.key, people.repairs.first().single().key)
+        val vm = editor(saved = SavedStateHandle(mapOf(ContactEditorViewModel.REPAIR_KEY to repair.key)))
+        val draft = (vm.state.value as EditorState.Editing).draft
+        assertEquals("Short", draft.spokenName)
+        assertEquals(EditorState.Saved, vm.submit(draft.copy(newNickname = "New")))
+        reopen()
+        assertTrue(people.repairs.first().isEmpty())
+        assertEquals(1, database.contacts().all().size)
+        assertEquals("First", parser.resolve("call New").matches.single().exactName)
+        assertTrue(parser.resolve("call Old Text").matches.isEmpty())
+    }
+
+    @Test fun incompleteRoomIdentitiesStayOutOfVoiceAndCanBeCorrected() = runTest {
+        val incomplete = Contact("One", spokenName = "Ghost").toRow().copy(exactName = "   ")
+        val noId = Contact("Two", spokenName = "Missing").toRow().copy(id = "")
+        database.contacts().importRows(listOf(incomplete, noId))
+        assertTrue(people.contacts.first().isEmpty())
+        assertEquals(2, people.repairs.first().size)
+        assertTrue(parser.resolve("call Ghost").matches.isEmpty())
+        for (repair in people.repairs.first()) {
+            val vm = editor(saved = SavedStateHandle(mapOf(ContactEditorViewModel.REPAIR_KEY to repair.key)))
+            val draft = (vm.state.value as EditorState.Editing).draft
+            assertEquals(EditorState.Saved, vm.submit(draft.copy(exactName = draft.exactName.ifBlank { "Fixed" })))
+        }
+        reopen()
+        assertTrue(people.repairs.first().isEmpty())
+        assertEquals("Fixed", parser.resolve("call Ghost").matches.single().exactName)
+        assertTrue(parser.resolve("call Missing").matches.single().id.isNotBlank())
+    }
+
+    @Test fun duplicateNumberOnRepairRollsBackAndOriginalNumberNeedsFreshReview() = runTest {
+        val oldNumber = "+12025550113"
+        val reserved = "+12025550114"
+        val damaged = Contact("One", whatsAppNumber = oldNumber).toRow().copy(nicknames = "[{")
+        val existing = Contact("Two", whatsAppNumber = reserved)
+        database.contacts().importRows(listOf(damaged, existing.toRow()))
+        assertEquals(listOf(existing), people.contacts.first())
+        val repair = people.repairs.first().single()
+        val vm = editor(saved = SavedStateHandle(mapOf(ContactEditorViewModel.REPAIR_KEY to repair.key)))
+        val original = (vm.state.value as EditorState.Editing).draft
+        assertEquals(oldNumber, original.whatsAppNumber)
+        val conflict = vm.submit(original.copy(whatsAppNumber = reserved)) as EditorState.Editing
+        vm.reviewNumber(conflict, true)
+        val rejected = vm.state.first { it !is EditorState.Editing || !it.saving } as EditorState.Editing
+        assertEquals(R.string.whatsapp_number_taken, rejected.error)
+        assertEquals(damaged, database.contacts().find(damaged.id))
+        assertEquals(repair, people.repairs.first().single())
+        val review = vm.submit(original) as EditorState.Editing
+        assertEquals(oldNumber, review.numberToReview)
+        vm.reviewNumber(review, true)
+        assertEquals(EditorState.Saved, vm.state.first { it !is EditorState.Editing || !it.saving })
+        reopen()
+        assertTrue(people.repairs.first().isEmpty())
+        assertEquals(2, people.loadAll().size)
+        assertEquals(oldNumber, people.loadAll().single { it.exactName == "One" }.whatsAppNumber)
+    }
+
+    @Test fun invisibleContactNameCannotAuthorizeANumber() = runTest {
+        val vm = editor()
+        val draft = ContactDraft(" \u200d \u200c ", whatsAppNumber = "+12025550115")
+        assertEquals(EditorState.Editing(draft, error = R.string.err_exact_name_required), vm.submit(draft))
+        assertTrue(people.loadAll().isEmpty())
+    }
+
+    @Test fun anInvisibleMemberOfAnAliasListCannotPassValidation() = runTest {
+        for (draft in listOf(ContactDraft("First", languageVariations = "Visible, \u200d"),
+            ContactDraft("Second", relationship = "friend, \u200c"))) {
+            val vm = editor()
+            assertEquals(EditorState.Editing(draft, error = R.string.nickname_conflict), vm.submit(draft))
+            assertTrue(people.loadAll().isEmpty())
+        }
+    }
+
+    @Test fun aPronunciationCannotBorrowAnUnrelatedMatchFromTheSameDraft() = runTest {
+        val owner = Contact("Nila")
+        people.save(owner)
+        val vm = editor(owner.id)
+        val draft = ContactDraft("Nila", languageVariations = "my Nila")
+        assertEquals(EditorState.Editing(draft, error = R.string.nickname_conflict), vm.submit(draft))
+        assertEquals(EditorState.Saved, vm.submit(draft.copy(languageVariations = "Nilu")))
+        assertEquals(EditorState.Saved, editor(owner.id).submit(ContactDraft("New", languageVariations = "Nilu")))
+        reopen()
+        assertEquals(owner.id, parser.resolve("call Nilu").matches.single().id)
     }
 
     @Test fun malformedNumbersStayEditableAndNeverBecomeDestinations() = runTest {

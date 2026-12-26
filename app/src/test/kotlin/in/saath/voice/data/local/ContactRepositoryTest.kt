@@ -273,6 +273,21 @@ class ContactRepositoryTest {
         assertTrue(repository.loadAll().isEmpty())
     }
 
+    @Test fun staleDeletionIsRejectedEvenIfTheListObserverHasNotRefreshed() = runTest {
+        val first = person()
+        repository.save(first)
+        val atConfirmation = repository.loadAll()
+        val replacement = first.copy(exactName = "New")
+        repository.save(replacement)
+        assertTrue(runCatching { repository.delete(first.id, first) }.exceptionOrNull() is StaleContact)
+        val added = Contact("Added")
+        repository.save(added)
+        assertTrue(runCatching { repository.clear(atConfirmation) }.exceptionOrNull() is StaleContact)
+        assertEquals(listOf(replacement, added), RoomContactRepository(database, prefs).contacts.first())
+        repository.clear(repository.loadAll())
+        assertTrue(database.contacts().all().isEmpty())
+    }
+
     @Test fun directoryChangesReuseExistingNormalizedTermsAtThreeAddressBookSizes() = runTest {
         for (size in listOf(10, 100, 1000)) {
             database.close()
@@ -283,13 +298,10 @@ class ContactRepositoryTest {
             }
             prefs.edit().putString("contacts_json", rows).commit()
             repository = RoomContactRepository(database, prefs)
-            val begin = System.nanoTime()
             val before = repository.contacts.first()
-            val initialized = System.nanoTime()
             assertEquals(size, before.size)
             assertEquals("person $size", before.last().searchTerms.first())
             repository.save(before.first().copy(exactName = "Changed"))
-            val elapsed = System.nanoTime() - initialized
             val after = repository.loadAll()
             assertSame(before.last(), after.last())
             assertEquals("Changed", after.first().exactName)

@@ -10,16 +10,24 @@ import android.speech.tts.UtteranceProgressListener
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Android TTS renders to the same private, temporary WAV contract as Bulbul. */
 internal class AndroidSpeechSynthesizer(
     context: Context,
-    private val language: String
+    private val language: String,
+    private val io: CoroutineDispatcher = Dispatchers.IO
 ) : SpeechSynthesisProvider {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var engine: TextToSpeech? = null
     private var output: File? = null
+    private var validation: Job? = null
     private var generation = 0
 
     override fun isAvailable() = true
@@ -57,7 +65,14 @@ internal class AndroidSpeechSynthesizer(
             override fun onStart(utteranceId: String?) = Unit
             override fun onDone(utteranceId: String?) {
                 val valid = utteranceId == id.toString() && (silence == null || receivedSignal)
-                main.post { finish(valid) }
+                main.post {
+                    if (id != generation || validation != null) return@post
+                    val file = output
+                    if (!valid || file == null) return@post finish(false)
+                    validation = CoroutineScope(Dispatchers.Main.immediate).launch {
+                        finish(withContext(io) { validAndroidPrompt(file) })
+                    }
+                }
             }
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
                 main.post { finish(false) }
@@ -102,6 +117,8 @@ internal class AndroidSpeechSynthesizer(
 
     override fun stop() {
         generation++
+        validation?.cancel()
+        validation = null
         main.removeCallbacksAndMessages(null)
         val previous = engine
         engine = null

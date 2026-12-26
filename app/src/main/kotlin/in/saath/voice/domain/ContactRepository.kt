@@ -29,6 +29,7 @@ interface ContactRepository {
     val repairs: Flow<List<ContactRepair>> get() = flowOf(emptyList())
     suspend fun startRecovery()
 
-    suspend fun delete(contactId: String): Int
-    suspend fun clear()
+    /** A confirmation must still describe the record(s) when the writer acquires the lock. */
+    suspend fun delete(contactId: String, expected: Contact? = null): Int
+    suspend fun clear(expected: List<Contact>? = null)
 }

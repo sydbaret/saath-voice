@@ -92,7 +92,7 @@ internal class LegacyImport(
         }
         val contact = Contact(value("exactName").trim(), value("spokenName"), value("hindiPronunciation"),
             value("bengaliPronunciation"), id, value("relationships"), names, value("languageVariations"))
-        if (damaged || contact.exactName.isBlank() || !ids.add(id) || key in pendingKeys) {
+        if (damaged || !Contact.hasDisplayName(contact.exactName) || !ids.add(id) || key in pendingKeys) {
             repairs += ContactRepair(key, contact.copy(id = UUID.randomUUID().toString()), source)
         } else {
             valid += contact.toRow()

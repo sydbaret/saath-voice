@@ -136,7 +136,7 @@ private fun ContactsScreen(
                             Text(stringResource(if (person == null) R.string.dialog_title_clear else R.string.dialog_title_delete))
                         },
                         text = {
-                            Text(when {
+                            ContactReviewText(when {
                                 state.deleteFailed -> stringResource(R.string.delete_failed)
                                 person != null -> stringResource(R.string.msg_confirm_delete, person.exactName)
                                 else -> stringResource(R.string.msg_confirm_clear)

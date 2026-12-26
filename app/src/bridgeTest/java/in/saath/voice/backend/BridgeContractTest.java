@@ -11,7 +11,9 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import kotlin.Unit;
 import static org.junit.Assert.*;
 
 /** Only loaded in a bridgeContract test APK. The host controls an isolated HTTPS fixture. */
@@ -38,6 +40,8 @@ public class BridgeContractTest {
             Thread.sleep(7500);
             instrumentation.runOnMainSync(() -> manager.setForeground(true));
             byte[] audio = Arrays.copyOf(AudioRecorderKt.wavHeader(16000, 960000), 960044);
+            // The fixture echoes this signal as a prompt. Silence is an invalid readback.
+            for (int i = 45; i < audio.length; i += 2) audio[i] = (byte) (i % 64 < 32 ? 8 : -8);
             Files.write(wav.toPath(), audio);
             String reply = client.speechToTextMultipart(wav, "bn-IN", "saaras:v4", "transcribe")
                     .get(15, TimeUnit.SECONDS);
@@ -48,10 +52,26 @@ public class BridgeContractTest {
             assertArrayEquals(audio, prompt);
             assertTrue("Foreground check lost authorization", manager.getState().getValue().getConnected());
         } finally {
-            instrumentation.runOnMainSync(manager::unpair);
+            // Instrumentation terminates the process as soon as the method returns.
+            // Local disconnection alone does not show that DELETE reached the server.
+            var finished = new CountDownLatch(1);
+            instrumentation.runOnMainSync(() -> {
+                var revoke = manager.unpair();
+                if (revoke == null) finished.countDown();
+                else revoke.invokeOnCompletion(error -> {
+                    finished.countDown();
+                    return Unit.INSTANCE;
+                });
+            });
             assertTrue(wav.delete());
+            assertTrue("Unpair request did not finish", finished.await(18, TimeUnit.SECONDS));
         }
         assertFalse(manager.getState().getValue().getConnected());
         assertFalse(manager.getState().getValue().getPaired());
+    }
+
+    @Test public void providerAfterUnpairAndRestart() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertEquals("android", new SpeechConfiguration(context).getRecognitionProvider());
     }
 }

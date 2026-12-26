@@ -69,7 +69,8 @@ internal class WhatsAppNavigator(
         // A number-shaped title can be an arbitrary display name. Report only the observation
         // of a separate exact international number, never verified account ownership.
         if (GROUP_MARKERS.any { findAccessibilityNodeInfosByViewId("$PACKAGE_NAME:id/$it").isNotEmpty() } ||
-            visible("contactpicker_row_name").isNotEmpty() || visible("button1").isNotEmpty()) {
+            visible("contactpicker_row_name").isNotEmpty() ||
+            DIALOG_BUTTONS.any { id -> findAccessibilityNodeInfosByViewId(id).any { it.isVisibleToUser } }) {
             return NavigationResult.CHANGED
         }
         val titles = visible("conversation_contact_name")
@@ -102,6 +103,8 @@ internal class WhatsAppNavigator(
         }
 
     private companion object {
+        // A modal control can be disabled while the underlying conversation is still visible.
+        val DIALOG_BUTTONS = (1..3).flatMap { listOf("android:id/button$it", "$PACKAGE_NAME:id/button$it") }
         val GROUP_MARKERS = setOf("group_participants", "group_subject", "group_info", "community_name")
         val NEW_CHAT = setOf("new chat", "नई चैट", "नयी चैट", "নতুন চ্যাট")
     }

@@ -13,14 +13,20 @@ public class LanguageManager {
     private final Context app;
     private final SharedPreferences prefs;
     private final SpeechConfiguration config;
+    private final Runnable onLanguageChanged;
 
     public LanguageManager(Context context) {
         this(context, null);
     }
 
     public LanguageManager(Context context, SpeechConfiguration config) {
+        this(context, config, () -> {});
+    }
+
+    public LanguageManager(Context context, SpeechConfiguration config, Runnable onLanguageChanged) {
         app = context.getApplicationContext();
         this.config = config;
+        this.onLanguageChanged = onLanguageChanged;
         prefs = context.getSharedPreferences("lang_prefs", Context.MODE_PRIVATE);
     }
 
@@ -52,8 +58,10 @@ public class LanguageManager {
 
     public void setLanguage(Language language) {
         String code = language.getCode();
-        if (!code.equals(prefs.getString("lang_code", null))) {
+        String previous = prefs.getString("lang_code", null);
+        if (!code.equals(previous)) {
             prefs.edit().putString("lang_code", code).apply();
+            if (previous != null) onLanguageChanged.run();
         }
         if (config != null) config.setLanguageCode(code);
         if (Build.VERSION.SDK_INT >= 33) {

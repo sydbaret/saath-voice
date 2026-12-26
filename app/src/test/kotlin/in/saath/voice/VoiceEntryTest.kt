@@ -7,6 +7,10 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.view.View
+import android.widget.TextView
+import `in`.saath.voice.language.Language
+import `in`.saath.voice.language.LanguageManager
+import org.koin.core.context.GlobalContext
 import androidx.test.core.app.ApplicationProvider
 import `in`.saath.voice.tile.QuickSettingsTileService
 import `in`.saath.voice.ui.MainActivity
@@ -29,6 +33,14 @@ import org.robolectric.shadows.ShadowTileService
 class VoiceEntryTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
 
+    @Test fun restoringAShortcutTaskFromRecentsDoesNotRequestTheMicrophone() {
+        val history = Intent(app, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_START_VOICE, true)
+            .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        assertFalse(consumeVoiceShortcut(history, locked = false))
+        assertFalse(history.hasExtra(MainActivity.EXTRA_START_VOICE))
+    }
+
     @Test fun launcherDiscardsUntrustedMicrophoneRequests() {
         val main = ComponentName(app, MainActivity::class.java)
         assertFalse(app.packageManager.getActivityInfo(main, 0).exported)
@@ -47,6 +59,21 @@ class VoiceEntryTest {
         val id = manager.createWidget(SaathWidgetProvider::class.java, R.layout.widget_microphone)
         val button = manager.getViewFor(id).findViewById<View>(R.id.widget_mic_button)
         assertTrue(button.performClick())
+        assertVoiceShortcut(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test @Config(sdk = [29, 34], qualifiers = "en-rUS")
+    fun widgetFollowsSelectedLanguageEvenWhenLauncherUsesEnglish() {
+        val widgets = shadowOf(AppWidgetManager.getInstance(app))
+        val languages = GlobalContext.get().get<LanguageManager>()
+        languages.setLanguage(Language.HINDI)
+        val id = widgets.createWidget(SaathWidgetProvider::class.java, R.layout.widget_microphone)
+        fun mic() = widgets.getViewFor(id).findViewById<TextView>(R.id.widget_mic_button)
+        assertEquals("बोलें", mic().text.toString())
+        languages.setLanguage(Language.BENGALI)
+        assertEquals("বলুন", mic().text.toString())
+        assertEquals("হোম স্ক্রিন থেকে এক ট্যাপে বলুন", mic().contentDescription)
+        assertTrue(mic().performClick())
         assertVoiceShortcut(shadowOf(app).nextStartedActivity)
     }
 

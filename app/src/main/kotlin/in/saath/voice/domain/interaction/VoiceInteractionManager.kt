@@ -396,7 +396,9 @@ class VoiceInteractionManager internal constructor(
         prompt(text)
     }
 
-    private fun answering() = (state == State.CONFIRMING || state == State.CLARIFYING) && current(step)
+    // A correction or repeat must not remove a cancellation queued on the main thread.
+    private fun answering() = (state == State.CONFIRMING || state == State.CLARIFYING) &&
+        replyPending?.get() != true && current(step)
 
     fun repeatPrompt() {
         if (!answering()) return
@@ -419,7 +421,7 @@ class VoiceInteractionManager internal constructor(
     }
 
     fun selectContact(contactId: String) {
-        if (state != State.CLARIFYING || !current(step) || options.people.none { it.id == contactId }) return
+        if (state != State.CLARIFYING || !answering() || options.people.none { it.id == contactId }) return
         val directory = commandParser.snapshot()
         if (directory !== questionDirectory) return fail(strings.getString(R.string.nav_changed))
         val selection = if (conversation.candidates.isEmpty()) {

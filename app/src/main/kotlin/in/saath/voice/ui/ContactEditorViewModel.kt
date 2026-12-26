@@ -9,6 +9,7 @@ import `in`.saath.voice.domain.ContactRepository
 import `in`.saath.voice.domain.DuplicateWhatsAppNumber
 import `in`.saath.voice.domain.StaleContact
 import `in`.saath.voice.domain.command.CommandParser
+import `in`.saath.voice.domain.interaction.ElapsedClock
 import `in`.saath.voice.speech.SpeechFailure
 import `in`.saath.voice.speech.SpeechRecognizer
 import `in`.saath.voice.speech.SpeechResultListener
@@ -79,7 +80,8 @@ internal class ContactEditorViewModel(
     private val repository: ContactRepository,
     private val recognizer: SpeechRecognizer,
     private val parser: CommandParser,
-    private val saved: SavedStateHandle
+    private val saved: SavedStateHandle,
+    private val clock: ElapsedClock = deviceClock
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<EditorState>(EditorState.Loading)
     val state = mutableState.asStateFlow()
@@ -90,6 +92,7 @@ internal class ContactEditorViewModel(
         ?: UUID.randomUUID().toString().also { saved["draftId"] = it }
     private var request = 0
     private var testing: Boolean? = null
+    private var permissionExpires = 0L
     private var deadline: Job? = null
 
     init { load() }
@@ -176,7 +179,7 @@ internal class ContactEditorViewModel(
 
     private fun uniqueMatch(alias: String, draft: ContactDraft): Boolean {
         val snapshot = repository.loadAll().filterNot { it.id == targetId } + candidate(draft)
-        return parser.resolveAlias(alias, snapshot).matches.singleOrNull()?.id == targetId
+        return parser.canTeach(alias, targetId, snapshot)
     }
 
     private fun withNickname(draft: ContactDraft, name: String): ContactDraft {
@@ -235,8 +238,9 @@ internal class ContactEditorViewModel(
         val current = state.value as? EditorState.Editing ?: return false
         if (testing != null || current.saving || current.stale || current.recording) return false
         testing = test
+        permissionExpires = clock.nowMs() + PERMISSION_WINDOW_MS
         deadline = viewModelScope.launch {
-            delay(30_000)
+            delay(PERMISSION_WINDOW_MS)
             testing = null
             edit { copy(error = R.string.widget_permission_missing) }
         }
@@ -251,6 +255,7 @@ internal class ContactEditorViewModel(
         val test = testing ?: return
         deadline?.cancel()
         testing = null
+        if (clock.nowMs() >= permissionExpires) return
         if (!granted) return edit { copy(error = R.string.widget_permission_missing) }
         val current = state.value as? EditorState.Editing ?: return
         if (current.saving || current.stale || current.recording) return
@@ -330,7 +335,7 @@ internal class ContactEditorViewModel(
         val current = state.value as? EditorState.Editing ?: return
         if (current.saving || current.stale || current.recording || current.speech is NicknameSpeech.Review) return
         if (current.replacementConfirmed == false || current.numberToReview != null) return
-        if (current.draft.exactName.isBlank()) {
+        if (!Contact.hasDisplayName(current.draft.exactName)) {
             mutableState.value = current.copy(error = R.string.err_exact_name_required, saving = false)
             return
         }
@@ -372,13 +377,17 @@ internal class ContactEditorViewModel(
                 val taught = buildList {
                     addAll(contact.nicknamesList - before?.nicknamesList.orEmpty())
                     addAll(contact.relationTerms - before?.relationTerms.orEmpty())
-                    if (contact.spokenName != before?.spokenName) add(contact.spokenName)
-                    if (contact.hindiPronunciation != before?.hindiPronunciation) add(contact.hindiPronunciation)
-                    if (contact.bengaliPronunciation != before?.bengaliPronunciation) add(contact.bengaliPronunciation)
+                    fun changed(value: String, previous: String?) {
+                        if (value.isNotEmpty() && value != previous) add(value)
+                    }
+                    changed(contact.spokenName, before?.spokenName)
+                    changed(contact.hindiPronunciation, before?.hindiPronunciation)
+                    changed(contact.bengaliPronunciation, before?.bengaliPronunciation)
                     if (contact.pronunciations != before?.pronunciations) addAll(variations)
                 }
-                for (alias in taught.filter(String::isNotBlank).distinct()) {
-                    if (parser.resolveAlias(alias, proposed).matches.singleOrNull()?.id != targetId) throw AliasConflict()
+                // A nonempty list entry can normalize to nothing after stripping joiners.
+                for (alias in taught.distinct()) {
+                    if (!parser.canTeach(alias, targetId, proposed)) throw AliasConflict()
                 }
                 if (contact.exactName != before?.exactName) {
                     val exact = Contact.normalized(contact.exactName)

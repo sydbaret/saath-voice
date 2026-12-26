@@ -5,6 +5,7 @@ import `in`.saath.voice.domain.command.VoiceVocabulary
 internal object ConfirmationParser {
     enum class Answer { CONFIRMED, CANCELLED, AMBIGUOUS }
     private val separators = Regex("""[\s.,!?।…]+""")
+    private val uncertainPunctuation = Regex("""[?？…]|\.\s*\.""")
 
     fun words(raw: String) = VoiceVocabulary.normalize(raw).replace('’', '\'').replace(separators, " ").trim()
 
@@ -46,7 +47,7 @@ internal object ConfirmationParser {
         return when {
             text.contains("never mind") || text.split(' ').any { it in VoiceVocabulary.negative } -> Answer.CANCELLED
             // Only an entire affirmative phrase authorizes the action.
-            text in VoiceVocabulary.affirmative && raw.none { it in "?？…" } -> Answer.CONFIRMED
+            text in VoiceVocabulary.affirmative && !uncertainPunctuation.containsMatchIn(raw) -> Answer.CONFIRMED
             else -> Answer.AMBIGUOUS
         }
     }
@@ -61,13 +62,23 @@ object RecognitionPolicy {
         val score = scores?.firstOrNull()
         if (score != null && score != -1f && score !in 0.5f..1f) return true
         val answer = ConfirmationParser.parse(top)
+        val correction = ConfirmationParser.correction(top)
         return options.drop(1).any { alternative ->
             val other = alternative?.trim().orEmpty()
             val rival = ConfirmationParser.parse(other)
             // Synonymous complete approvals agree. Two different names or actions do not,
             // even if both happen to be classified as ambiguous confirmation answers.
-            other.isBlank() || rival != answer || (answer == ConfirmationParser.Answer.AMBIGUOUS &&
-                ConfirmationParser.words(other) != ConfirmationParser.words(top))
+            other.isBlank() || rival != answer || when (answer) {
+                ConfirmationParser.Answer.AMBIGUOUS -> ConfirmationParser.words(other) != ConfirmationParser.words(top)
+                ConfirmationParser.Answer.CANCELLED -> {
+                    // "No, I meant ..." can introduce a new recipient. Plain refusals agree.
+                    val alternativeCorrection = ConfirmationParser.correction(other)
+                    correction != alternativeCorrection &&
+                        (ConfirmationParser.parse(correction) == ConfirmationParser.Answer.AMBIGUOUS ||
+                            ConfirmationParser.parse(alternativeCorrection) == ConfirmationParser.Answer.AMBIGUOUS)
+                }
+                ConfirmationParser.Answer.CONFIRMED -> false
+            }
         }
     }
 }

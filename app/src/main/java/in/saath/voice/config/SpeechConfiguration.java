@@ -42,10 +42,18 @@ public class SpeechConfiguration implements CommandVocabulary {
     public void setRecognitionProvider(String provider) {
         prefs.edit().putString("recognition_provider", provider).apply();
     }
+    // A commit waits for preceding apply calls. Never rewrite a value captured before
+    // switching threads because a newer decision could already have replaced it.
+    @androidx.annotation.WorkerThread
+    public void awaitProviderWrite() throws java.io.IOException {
+        if (!prefs.edit().commit()) throw new java.io.IOException("Cannot persist speech preference");
+    }
     public String getDefaultPlatform() { return prefs.getString("default_platform", "whatsapp"); }
     public Set<String> getStopWords() {
         return parseKeywords("stop_words",
-            "मेरे,मेरी,मेरा,की,का,के,को,पर,करो,करना,कर,मुझे,mere,meri,mera,ka,ke,ki,ko,par,mein,se,aur,bhi,karo,my,on,please,to,for,the,আমার,করো,কর,দাও,এ,amar,er,te,e,ar,কো,and,or,और,या,ও,আর,এবং,ya,umm,ah,uh,hmm,well,like,you know,basically,sort of,actually,umm,uhh,er,um,oh,okay okay,right,umm,uh,uhh,hmm,hmm,hmm");
+            "मेरे,मेरी,मेरा,की,का,के,को,पर,करो,करना,कर,मुझे,mere,meri,mera,ka,ke,ki,ko,par,mein,se,aur,bhi,karo,my,on,please,to,for,the,"
+                + "আমার,করো,কর,দাও,এ,amar,er,te,e,ar,কো,and,or,और,या,ও,আর,এবং,ya,"
+                + "umm,ah,uh,hmm,well,like,you know,basically,sort of,actually,uhh,um,oh,okay okay,right");
     }
     public int getWhatsAppTimeoutMs() { return bounded("whatsapp_timeout_ms", 30_000, 1_000, 30_000); }
     public int getMaxConfirmationRetries() { return bounded("max_confirmation_retries", 2, 0, 2); }
@@ -105,35 +113,35 @@ public class SpeechConfiguration implements CommandVocabulary {
     private Set<String> parseKeywords(String key, String defaults) {
         // Older installs stored comma-separated words. Some releases used a StringSet.
         Object stored = prefs.getAll().get(key);
-        if (isPreviousCallDefault(key, stored)) stored = null;
+        if (isPreviousDefault(key, stored)) stored = null;
         Set<String> words = new HashSet<>();
         if (stored instanceof Set<?> items) {
             for (Object word : items) {
                 if (word instanceof String text) words.add(text.trim().toLowerCase(Locale.ROOT));
             }
         } else {
-            String raw = stored instanceof String text && !text.equals(previousDefault(key))
-                ? text : defaults;
+            String raw = stored instanceof String text ? text : defaults;
             for (String word : raw.split(",")) words.add(word.trim().toLowerCase(Locale.ROOT));
         }
         words.remove("");
         return words;
     }
 
-    private static boolean isPreviousCallDefault(String key, Object stored) {
+    private static boolean isPreviousDefault(String key, Object stored) {
         if (stored == null) return false;
+        if (matchesDefault(stored, previousDefault(key))) return true;
         String previous = switch (key) {
             case "call_keywords" -> "call,कॉल";
             case "voice_call_keywords" -> "কল,voice call,वॉइस कॉल,ভয়েস কল";
             case "video_call_keywords" -> "ভিডিও কল,video call,वीडियो कॉल";
             default -> null;
         };
-        if (previous == null) return false;
-        if (stored instanceof Set<?> words) {
-            return words.equals(new HashSet<>(Arrays.asList(previous.split(","))))
-                || words.equals(new HashSet<>(Arrays.asList(previousDefault(key).split(","))));
-        }
-        return previous.equals(stored);
+        return matchesDefault(stored, previous);
+    }
+
+    private static boolean matchesDefault(Object stored, String previous) {
+        return previous != null && (previous.equals(stored) ||
+            (stored instanceof Set<?> words && words.equals(new HashSet<>(Arrays.asList(previous.split(","))))));
     }
 
     // Early versions persisted the shipped defaults as if the user had configured them.

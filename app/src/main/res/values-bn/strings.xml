@@ -40,7 +40,7 @@
     <string name="voice_provider_label">স্পিচ পরিষেবা</string>
     <string name="voice_provider_android">Android-এর স্পিচ পরিষেবা</string>
     <string name="voice_provider_sarvam">Sarvam AI</string>
-    <string name="voice_explanation">Sarvam ব্যবহার করতে ফোনটি Saath ব্রিজ চালু থাকা কম্পিউটারে যুক্ত করুন। ব্রিজ আপনার কথার অডিও আর নামসহ পড়ে শোনানোর বার্তা Sarvam-এ পাঠায়।</string>
+    <string name="voice_explanation">Android আপনার কথার অডিও স্পিচ পরিষেবায় পাঠাতে পারে। Sarvam-এর সঙ্গে যুক্ত হলে কম্পিউটার আপনার কথার অডিও আর প্রশ্নগুলো Sarvam-এ পাঠায়। প্রশ্নে নাম, সম্পর্ক আর যুক্ত নম্বরের শেষ চারটি অঙ্ক থাকতে পারে।</string>
     <string name="btn_settings">সেটিংস</string>
     <string name="btn_disconnect">সংযোগ বন্ধ করে Android-এর স্পিচ পরিষেবা বেছে নিন</string>
     <string name="btn_unpair">কম্পিউটারের লিঙ্ক মুছে Android-এর স্পিচ পরিষেবা বেছে নিন</string>

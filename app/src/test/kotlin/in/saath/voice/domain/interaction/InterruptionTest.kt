@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import androidx.lifecycle.SavedStateHandle
 import `in`.saath.voice.accessibility.WhatsAppNavigation
 import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.backend.BackendState
@@ -15,12 +16,15 @@ import `in`.saath.voice.config.SpeechConfiguration
 import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.ContactRepository
 import `in`.saath.voice.domain.command.CommandParser
+import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.language.LanguageManager
 import `in`.saath.voice.speech.SpeechFailure
 import `in`.saath.voice.speech.SpeechRecognizer
 import `in`.saath.voice.speech.SpeechResultListener
 import `in`.saath.voice.speech.SpeechSynthesisProvider
 import `in`.saath.voice.ui.HomeViewModel
+import `in`.saath.voice.ui.ContactEditorViewModel
+import `in`.saath.voice.ui.Reply
 import `in`.saath.voice.ui.VoicePanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +36,8 @@ import org.mockito.Mockito.*
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /** The production manager, ViewModel and navigation adapter. Only capture, sound and intent delivery are fakes. */
@@ -107,6 +113,81 @@ class InterruptionTest {
         main.idle()
         playback.last()(true)
         main.idle()
+    }
+
+    @Test fun sleepingPastPermissionDeadlineCannotStartTheMicrophoneOnWake() {
+        assertTrue(home.requestPermission())
+        ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(31))
+        home.permissionResult(granted = true, locked = false)
+        main.idle()
+        assertTrue(listeners.isEmpty())
+        assertTrue(home.requestPermission())
+        home.permissionResult(granted = true, locked = false)
+        main.idle()
+        assertEquals(1, listeners.size)
+        home.dismiss()
+    }
+
+    @Test fun permissionToTeachAlsoExpiresWhileAsleep() {
+        val editor = ContactEditorViewModel(person.id, contacts, recognition, CommandParser(contacts, config),
+            SavedStateHandle())
+        assertTrue(editor.requestSpeech(false))
+        ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(31))
+        editor.permissionResult(true)
+        main.idle()
+        assertTrue(listeners.isEmpty())
+        assertTrue(editor.requestSpeech(false))
+        editor.permissionResult(true)
+        assertEquals(1, listeners.size)
+        editor.cancelSpeech()
+    }
+
+    @Test fun aDeliveredCancellationBeatsAnOverlappingRepeat() {
+        home.start(true)
+        say("video call Alpha")
+        read()
+        val panel = home.state.value.voice as VoicePanel.Confirm
+        listeners.last().onResult("cancel")
+        home.answer(panel.options.revision, Reply.Repeat)
+        main.idle()
+        assertNull(home.state.value.voice)
+        assertEquals(1, prompts.size)
+        assertTrue(launches.isEmpty())
+    }
+
+    @Test fun hesitationAfterAnAffirmativeCannotLaunchAChat() {
+        for (reply in listOf("yes...", "हाँ. . .", "হ্যাঁ...", "yes…")) {
+            home.start(true)
+            say("video call Alpha")
+            read()
+            say(reply)
+            assertTrue(reply, launches.isEmpty())
+            assertNotNull((home.state.value.voice as VoicePanel.Confirm).tapReason)
+            home.dismiss()
+        }
+    }
+
+    @Test fun explicitSelectionFromPartialFindSurvivesAChangeOfActionButRequiresFreshConsent() {
+        val other = Contact("Alphonse", whatsAppNumber = "+12025550124")
+        people.value = listOf(person, other)
+        home.start(true)
+        say("find Alph")
+        val list = home.state.value.voice as VoicePanel.Clarify
+        assertEquals(listOf(person.id, other.id), list.options.people.map { it.id })
+        read()
+        say("second")
+        val find = home.state.value.voice as VoicePanel.Confirm
+        assertEquals(other.whatsAppNumber, find.options.number)
+        home.answer(find.options.revision, Reply.Choose(CommandType.VIDEO_CALL))
+        val video = home.state.value.voice as VoicePanel.Confirm
+        assertEquals(other.whatsAppNumber, video.options.number)
+        assertNotEquals(find.options.revision, video.options.revision)
+        assertFalse(CommandType.VIDEO_CALL in video.options.actions)
+        home.answer(find.options.revision, Reply.Confirm)
+        assertTrue(launches.isEmpty())
+        home.answer(video.options.revision, Reply.Confirm)
+        main.idle()
+        assertEquals("https://wa.me/12025550124", launches.single().dataString)
     }
 
     @Test fun interruptionsAndQueuedCallbacksFromEveryPhaseLeaveNoAuthority() {

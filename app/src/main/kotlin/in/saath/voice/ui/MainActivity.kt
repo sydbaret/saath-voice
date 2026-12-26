@@ -137,7 +137,7 @@ class MainActivity : AppCompatActivity() {
 internal fun consumeVoiceShortcut(intent: Intent, locked: Boolean): Boolean {
     val requested = intent.getBooleanExtra(MainActivity.EXTRA_START_VOICE, false)
     intent.removeExtra(MainActivity.EXTRA_START_VOICE)
-    return requested && !locked
+    return requested && !locked && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
 }
 
 internal sealed interface HomeEvent {
@@ -309,7 +309,11 @@ internal fun VoiceInteractionPanel(modifier: Modifier = Modifier, panel: VoicePa
                 if (question != null) {
                     val options = question.options
                     options.number?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-                    if (panel is VoicePanel.Confirm) Text(stringResource(R.string.revise_request))
+                    if (question.tapReason != null) {
+                        Text(stringResource(R.string.voice_touch_only), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    } else if (panel is VoicePanel.Confirm && cue == VoicePanel.Cue.LISTENING) {
+                        Text(stringResource(R.string.revise_request))
+                    }
                     options.actions.forEach { type ->
                         val label = when (type) {
                             CommandType.VOICE_CALL -> R.string.choose_voice

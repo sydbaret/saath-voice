@@ -2,8 +2,11 @@ package `in`.saath.voice.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -11,6 +14,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.saath.voice.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.Rule
@@ -54,7 +59,10 @@ class SaathUiTest {
             .performScrollTo().assertIsNotEnabled()
         repeat(2) {
             tap(R.string.accessibility_open)
+            val layouts = mutableListOf<TextLayoutResult>()
             awaitNode(hasText(label(R.string.accessibility_disclosure))).assertExists()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse("Access disclosure was truncated", layouts.single().hasVisualOverflow)
             awaitNode(hasText(label(R.string.btn_cancel)) and hasAnyAncestor(isDialog())).performClick()
             awaitNode(hasText(label(R.string.accessibility_open))).assertExists()
         }
@@ -180,6 +188,35 @@ class SaathUiTest {
         tap(R.string.btn_delete)
         dialogButton(R.string.btn_delete)
         awaitNode(hasText(label(R.string.msg_no_contacts))).assertExists()
+    }
+
+    @Test
+    fun longNameCannotClipTheNumberOrTheOwnershipWarning() {
+        val person = "Synthetic ".repeat(160) + "Last"
+        val number = "+12025550112"
+        tap(R.string.btn_add_person)
+        awaitNode(hasText(label(R.string.hint_exact_name)) and hasSetTextAction())
+            .performScrollTo().performTextReplacement(person)
+        awaitNode(hasText(label(R.string.whatsapp_number_label)) and hasSetTextAction())
+            .performScrollTo().performTextReplacement(number)
+        closeSoftKeyboard()
+        tap(R.string.btn_save)
+        val message = compose.activity.getString(R.string.whatsapp_number_confirm, person, number)
+        val layouts = mutableListOf<TextLayoutResult>()
+        awaitNode(hasText(message) and hasAnyAncestor(isDialog()))
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        // A text match alone also passes when the number is clipped beneath the dialog.
+        assertFalse("Review text was truncated", layouts.single().hasVisualOverflow)
+        val body = awaitNode(hasScrollAction() and hasAnyAncestor(isDialog()))
+        val range = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(range.maxValue() > 0f)
+        body.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, range.maxValue()) }
+        compose.waitUntil(5_000) { range.value() == range.maxValue() }
+        awaitNode(hasText(label(R.string.whatsapp_number_save)) and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed()
+        awaitNode(hasText(label(R.string.btn_cancel)) and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed().performClick()
+        awaitNode(hasText(number) and hasSetTextAction()).assertIsEnabled()
     }
 
     @Test

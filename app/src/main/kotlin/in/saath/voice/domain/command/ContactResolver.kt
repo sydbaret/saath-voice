@@ -32,7 +32,7 @@ class ContactResolver {
         }
         // Unknown free-text relationships are explicit aliases.
         val allowPartial = command.action == CommandType.FIND && name.length >= 3
-        val stem = name.removeSuffix("কে")
+        val stem = name.removeSuffix("কে").trimEnd()
         var partial = false
         val matches = contacts.filter { person ->
             checkActive()

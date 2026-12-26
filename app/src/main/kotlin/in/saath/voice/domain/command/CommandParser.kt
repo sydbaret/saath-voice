@@ -64,6 +64,15 @@ class CommandParser(
     fun resolveAlias(alias: String, contacts: List<Contact>): ResolutionResult =
         resolver.resolve(parse(alias, recipientOnly = true), contacts)
 
+    // A stripped stop word or punctuation can make a new alias appear to work only
+    // because another field currently supplies the match. It must survive a rename.
+    internal fun canTeach(alias: String, id: String, contacts: List<Contact>): Boolean {
+        val query = parse(alias, recipientOnly = true)
+        val aliasOnly = Contact(alias, id = id)
+        return resolver.resolve(query, listOf(aliasOnly)).outcome == Resolution.UNIQUE &&
+            resolver.resolve(query, contacts).matches.singleOrNull()?.id == id
+    }
+
     // A bare name is a field in a conversation, never an executable command.
     internal fun parseTurn(raw: String) = parse(raw, recipientOnly = false, keepRecipient = true)
     internal fun snapshot() = repository.loadAll()

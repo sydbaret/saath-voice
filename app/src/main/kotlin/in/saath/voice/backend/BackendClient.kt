@@ -1,6 +1,7 @@
 package `in`.saath.voice.backend
 
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import `in`.saath.voice.config.SpeechConfiguration
 import `in`.saath.voice.data.remote.SpeechApi
 import `in`.saath.voice.diagnostics.DevelopmentDiagnostics
@@ -27,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.future.future
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -48,7 +50,7 @@ class BackendClient(private val config: SpeechConfiguration) {
 
     @Volatile internal var current: Session? = null
         private set
-    internal var onExpired: (Session) -> Unit = {}
+    internal var onSessionLost: (Session, BridgeIssue) -> Unit = { _, _ -> }
 
     // The user selects the public certificate supplied over authorized USB.
     // Trust exactly that key, only for loopback. Keep normal hostname validation.
@@ -92,6 +94,7 @@ class BackendClient(private val config: SpeechConfiguration) {
             .callTimeout(config.timeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .build()
         return Retrofit.Builder().baseUrl(url).client(http)
+            .addConverterFactory(BridgeResponseConverter)
             .addConverterFactory(GsonConverterFactory.create())
             .build().create(SpeechApi::class.java)
     }
@@ -99,14 +102,22 @@ class BackendClient(private val config: SpeechConfiguration) {
     internal suspend fun pair(certificate: ByteArray, code: String): Session {
         val api = transport(certificate)
         val health = api.health()
-        if (health["status"]?.asString != "ok" || health["protocol"]?.asInt != 2) {
+        val version = health["protocol"]
+        if (health.has("error") || health["status"] != JsonPrimitive("ok") ||
+            version !is JsonPrimitive || !version.isNumber || version.asString != "2"
+        ) {
             throw PairingFailure(BridgeIssue.INCOMPATIBLE)
         }
-        if (health["speechAvailable"]?.asBoolean != true) throw PairingFailure(BridgeIssue.UNCONFIGURED)
+        if (health["speechAvailable"] != JsonPrimitive(true)) throw PairingFailure(BridgeIssue.UNCONFIGURED)
         if (!code.matches(Regex("[0-9]{8}"))) throw PairingFailure(BridgeIssue.CODE)
-        val token = api.pair(code)["credential"]?.asString?.takeIf(String::isNotBlank)
-            ?: throw PairingFailure(BridgeIssue.INCOMPATIBLE)
-        return Session(api, token)
+        val pairing = api.pair(code)
+        val token = pairing["credential"]
+        if (pairing.has("error") || token !is JsonPrimitive || !token.isString ||
+            token.asString.isEmpty() || token.asString.any { it !in '!'..'~' }
+        ) {
+            throw PairingFailure(BridgeIssue.INCOMPATIBLE)
+        }
+        return Session(api, token.asString)
     }
 
     internal fun useSession(value: Session?) {
@@ -133,7 +144,7 @@ class BackendClient(private val config: SpeechConfiguration) {
                 }
             } catch (failure: HttpException) {
                 status = failure.code()
-                if (status == 401 && current === owner) onExpired(owner)
+                if (status == 401) onSessionLost(owner, BridgeIssue.EXPIRED)
                 throw SpeechException(failure.speechFailure())
             } catch (_: TimeoutCancellationException) {
                 throw SpeechException(SpeechFailure.TIMEOUT)
@@ -144,9 +155,17 @@ class BackendClient(private val config: SpeechConfiguration) {
                 throw SpeechException(SpeechFailure.INVALID_RESPONSE)
             } catch (_: com.google.gson.stream.MalformedJsonException) {
                 throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+            } catch (_: java.nio.charset.CharacterCodingException) {
+                throw SpeechException(SpeechFailure.INVALID_RESPONSE)
             } catch (_: java.io.EOFException) {
                 throw SpeechException(SpeechFailure.INVALID_RESPONSE)
             } catch (failure: IOException) {
+                ensureActive()
+                // A lost local transport invalidates the session now. HTTP provider errors,
+                // bad payloads, evicted files and individual request timeouts do not.
+                if (failure !is SpeechException && failure !is java.io.FileNotFoundException &&
+                    failure !is java.io.InterruptedIOException
+                ) onSessionLost(owner, BridgeIssue.UNREACHABLE)
                 throw SpeechException(SpeechFailure.from(failure))
             } finally {
                 val duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)

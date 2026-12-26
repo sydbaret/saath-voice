@@ -27,6 +27,7 @@ function wav(size = 3200) {
   data.writeUInt16LE(16, 34);
   data.write('data', 36);
   data.writeUInt32LE(data.length - 44, 40);
+  for (let i = 44; i + 1 < data.length; i += 2) data.writeInt16LE(i % 64 < 32 ? 2048 : -2048, i);
   return data;
 }
 
@@ -240,6 +241,42 @@ test('malformed or failed upstream replies never become commands or audio', asyn
     assert.equal(res.status, 502);
     assert.doesNotMatch(await res.text(), /make a call|private detail|not audio/);
   }
+});
+
+for (const [scenario, response] of [
+  ['partial HTTP response', () => Response.json({ transcript: 'yes' }, { status: 206 })],
+  ['conflicting keys', () => new Response('{"transcript":"no","transcr\\u0069pt":"yes"}')],
+  ['error field', () => Response.json({ transcript: 'yes', error: false })],
+  ['invalid UTF-8', () => new Response(Buffer.concat([
+    Buffer.from('{"transcript":"yes","meta":"'), Buffer.of(0xff), Buffer.from('"}')
+  ]))]
+]) {
+  test('refuses a transcript from a provider reply with ' + scenario, async t => {
+    const { transcribe, calls } = await bridge(t, { upstream: response });
+    const res = await transcribe();
+    assert.equal(res.status, 502);
+    assert.equal((await res.json()).error.code, 'INVALID_SPEECH_RESPONSE');
+    assert.equal(calls.length, 1);
+  });
+}
+
+test('metadata and quoted text cannot be confused with duplicate fields', async t => {
+  const reply = { words: [{ transcript: 'yes' }], transcript: 'say "transcript": {no}' };
+  const { transcribe } = await bridge(t, { upstream: () => Response.json(reply) });
+  assert.deepEqual(await (await transcribe()).json(), { transcript: reply.transcript });
+});
+
+test('a single prompt must have exactly one audio response', async t => {
+  const audio = wav().toString('base64');
+  const { synthesize } = await bridge(t, { upstream: () => Response.json({ audios: [audio, audio] }) });
+  assert.equal((await synthesize()).status, 502);
+});
+
+test('silence is not a successful spoken prompt', async t => {
+  const silent = wav();
+  silent.fill(0, 44);
+  const { synthesize } = await bridge(t, { upstream: () => Response.json({ audios: [silent.toString('base64')] }) });
+  assert.equal((await synthesize()).status, 502);
 });
 
 test('aborts slow upstream work and returns a single timeout', async t => {

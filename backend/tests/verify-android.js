@@ -9,6 +9,8 @@ const { createApp } = require('../server');
 const { pairing } = require('../pairing');
 const { identity } = require('../bridge');
 
+class ContractFailure extends Error {}
+
 async function test() {
   const serial = process.argv[2];
   assert.match(serial, /^emulator-\d+$/);
@@ -31,6 +33,8 @@ async function test() {
     if (url === 'https://api.sarvam.ai/speech-to-text') {
       const form = await request.formData();
       assert.equal(form.get('language_code'), 'bn-IN');
+      assert.equal(form.get('model'), 'saaras:v4');
+      assert.equal(form.get('mode'), 'transcribe');
       recording = Buffer.from(await form.get('file').arrayBuffer());
       assert.equal(recording.length, 960044);
       return Response.json({ transcript: 'সুপ্রভাত' });
@@ -39,12 +43,19 @@ async function test() {
     const body = await request.json();
     assert.equal(body.language_code, 'bn-IN');
     assert.equal(body.text, 'সুপ্রভাত');
+    assert.equal(body.model, 'bulbul:v3');
+    assert.equal(body.speaker, 'priya');
+    assert.equal(body.output_audio_codec, 'wav');
     return Response.json({ audios: [recording.toString('base64')] });
   } });
   let checkedSession = false;
+  let revoked = false;
   const server = https.createServer(tls, (req, res) => {
     if (req.method === 'GET' && req.url === '/session') {
       res.on('finish', () => { checkedSession = res.statusCode === 200; });
+    }
+    if (req.method === 'DELETE' && req.url === '/session') {
+      res.on('finish', () => { revoked = res.statusCode === 204; });
     }
     fixture(req, res);
   });
@@ -57,18 +68,23 @@ async function test() {
     await adb('reverse', '--no-rebind', port, 'tcp:' + server.address().port);
     mapped = true;
     const result = await adb('shell', 'am', 'instrument', '-w',
-      '-e', 'class', 'in.saath.voice.backend.BridgeContractTest',
+      '-e', 'class', 'in.saath.voice.backend.BridgeContractTest#roundTripAndRevoke',
       '-e', 'fixtureCertificate', tls.cert.toString('base64'),
       '-e', 'fixtureCode', sessions.issue(),
       'in.saath.voice.test/androidx.test.runner.AndroidJUnitRunner');
     if (!result.stdout.includes('OK (1 test)')) {
       console.error(result.stdout.split('\n').filter(line =>
         /Error:|Exception:|BridgeContractTest.java:|Tests run:/.test(line)).slice(0, 6).join('\n'));
-      throw new Error('Device assertion failed');
+      throw new ContractFailure('Device assertion failed');
     }
-    assert.equal(count, 2);
-    assert.equal(checkedSession, true, 'Expected the foreground check after the idle interval');
-    console.log('Android HTTPS pairing, idle session check, full 30-second WAV, Bengali transcript and audio round trip passed.');
+    if (count !== 2) throw new ContractFailure('Unexpected speech request count');
+    if (!checkedSession) throw new ContractFailure('Missing foreground session check after idle');
+    if (!revoked) throw new ContractFailure('Missing session revocation on the bridge');
+    const restart = await adb('shell', 'am', 'instrument', '-w',
+      '-e', 'class', 'in.saath.voice.backend.BridgeContractTest#providerAfterUnpairAndRestart',
+      'in.saath.voice.test/androidx.test.runner.AndroidJUnitRunner');
+    if (!restart.stdout.includes('OK (1 test)')) throw new ContractFailure('Provider check after restart failed');
+    console.log('Android HTTPS pairing, idle session, full 30-second WAV, Bengali round trip, revocation and restart passed.');
   } finally {
     sessions.close();
     server.close();
@@ -77,4 +93,9 @@ async function test() {
   }
 }
 
-test().catch(() => { console.error('Bridge contract failed. Check the disposable emulator and test APK.'); process.exitCode = 1; });
+test().catch(error => {
+  // An ADB error can contain the entire command, including the invitation.
+  console.error('Bridge contract failed.', error instanceof ContractFailure
+    ? error.message : 'Check the disposable emulator and test APK.');
+  process.exitCode = 1;
+});

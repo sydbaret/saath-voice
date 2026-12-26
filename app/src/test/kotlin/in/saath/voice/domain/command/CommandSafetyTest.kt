@@ -82,6 +82,38 @@ class CommandSafetyTest {
         assertTrue(parser.parse("कॉल मत करो").isNegated)
     }
 
+    @Test fun oldStringSetDefaultsGetNewHesitationsAndFamilyTermsWithoutOverwritingCustomSets() {
+        val prefs = context.getSharedPreferences("speech_config", Context.MODE_PRIVATE)
+        val oldRoles = "बेटे,बेटा,माँ,माता,पिता,पिताजी,दादा,दादी,नाना,नानी,भाई,बहन,पत्नी,पति,मित्र,दोस्त,son,daughter,mother,father,brother,sister,wife,husband,friend,student,ছেলে,কন্যা,মা,বাবা,পিতা,দাদা,দিদা,নানা,নানী,ভাই,বোন,স্ত্রী,স্বামী,বন্ধু,শিক্ষার্থী,ছেলের"
+        val oldStops = "mere,কি,ka,ke,ko,par,mein,se,aur,bhi,amar,er,ke,te,e,ar,na,मेरे,কি,আমার"
+        val uncle = Contact("Uncle", relationships = "mama")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(uncle))
+        prefs.edit().putStringSet("relationship_keywords", oldRoles.split(',').toSet()).commit()
+        assertEquals(listOf(uncle), parser.resolve("মামাকে কল করো").matches)
+        prefs.edit().putStringSet("stop_words", oldStops.split(',').toSet()).commit()
+        for (filler in listOf("umm", "you know", "sort of", "okay okay", "uhh", "basically")) {
+            assertEquals(filler, listOf(uncle), parser.resolve("$filler call my मामाजी").matches)
+        }
+        prefs.edit().putStringSet("relationship_keywords", setOf("coach"))
+            .putStringSet("stop_words", emptySet()).commit()
+        assertNull(parser.parse("call मामाजी").relationship)
+        assertEquals("coach", parser.parse("call coach").relationship)
+        assertEquals("umm Mira", parser.parse("call umm Mira").contactName)
+    }
+
+    @Test fun bengaliNameAcceptsSeparatedObjectMarkerWithoutLosingConflicts() {
+        val owner = Contact("One", bengaliPronunciation = "রিশু")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(owner))
+        for (name in listOf("রিশুকে", "রিশু কে", "রিশু-কে")) {
+            assertEquals(name, listOf(owner), parser.resolve("$name ভিডিও কল করো").matches)
+        }
+        val literal = Contact("Two", spokenName = "রিশু কে")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(owner, literal))
+        assertTrue(parser.resolve("রিশু কে কল করো").needsUserSelection())
+        assertTrue(parser.resolve("রিশু কে আর মাকে কল করো").needsClarification())
+        assertTrue(parser.resolve("রিশু কে কল করো না").matches.isEmpty())
+    }
+
     @Test fun exactCallsAreSeparateFromSearchSuggestions() {
         val joanne = Contact("Joanne")
         Mockito.`when`(repository.loadAll()).thenReturn(listOf(joanne))

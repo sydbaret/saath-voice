@@ -87,4 +87,10 @@ class VoiceTurnTest {
             assertEquals(refusal, ConfirmationParser.Answer.CANCELLED, ConfirmationParser.parse(refusal))
         }
     }
+
+    @Test fun conflictingReplacementsCannotHideBehindSharedNegativePrefix() {
+        assertTrue(RecognitionPolicy.uncertain(listOf("no, I meant Alpha", "no, I meant Beta"), null))
+        assertTrue(RecognitionPolicy.uncertain(listOf("no, video instead", "no"), null))
+        assertFalse(RecognitionPolicy.uncertain(listOf("no", "cancel"), null))
+    }
 }

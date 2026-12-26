@@ -32,6 +32,10 @@ data class Contact @JvmOverloads constructor(
         @JvmStatic
         fun isValidWhatsAppNumber(value: String?) = value != null && internationalNumber.matches(value)
 
+        // A field containing only shaping controls can look empty in a confirmation.
+        internal fun hasDisplayName(value: String) =
+            value.any { !it.isWhitespace() && it.category != CharCategory.FORMAT && !it.isISOControl() }
+
         internal fun splitTerms(text: String) = text.split(',').map(String::trim).filter(String::isNotBlank)
 
         // Indic shaping controls should not create word boundaries in a spoken name.

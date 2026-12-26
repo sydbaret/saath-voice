@@ -182,6 +182,28 @@ public class WhatsAppNavigationTest {
     }
 
     @Test
+    public void platformAndDisabledDialogControlsOverrideAStaleMatchingConversation() {
+        navigation.attach(service);
+        var title = node("conversation_contact_name");
+        when(title.getText()).thenReturn("Synthetic");
+        var entry = node("entry");
+        when(entry.isEditable()).thenReturn(true);
+        var number = node("conversation_contact_number");
+        when(number.getText()).thenReturn("+12025550123");
+        for (String id : List.of("android:id/button1", "android:id/button2", PACKAGE + ":id/button1")) {
+            var dialog = node("button1");
+            when(dialog.getViewIdResourceName()).thenReturn(id);
+            when(dialog.isEnabled()).thenReturn(id.startsWith("android"));
+            navigation.navigate(linked(), outcome -> { results.add(outcome); return Unit.INSTANCE; });
+            show(title, entry, number, dialog);
+            shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+            verify(dialog, never()).performAction(anyInt());
+        }
+        assertEquals(List.of(NavigationResult.CHANGED, NavigationResult.CHANGED,
+                NavigationResult.CHANGED), results);
+    }
+
+    @Test
     public void disabledOrInterruptedService_completesAndDoesNotResume() {
         request();
         assertEquals(List.of(NavigationResult.SERVICE_DISABLED), results);

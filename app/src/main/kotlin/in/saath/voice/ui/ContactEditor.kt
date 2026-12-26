@@ -5,7 +5,9 @@ import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -60,7 +62,7 @@ class ContactSetupActivity : AppCompatActivity() {
                     AlertDialog(
                         onDismissRequest = { model.reviewNumber(editing, false) },
                         title = { Text(stringResource(R.string.whatsapp_number_review)) },
-                        text = { Text(stringResource(message, editing.draft.exactName.trim(), number)) },
+                        text = { ContactReviewText(stringResource(message, editing.draft.exactName.trim(), number)) },
                         confirmButton = {
                             Button(onClick = { model.reviewNumber(editing, true) }) {
                                 Text(stringResource(if (remove) R.string.whatsapp_number_unlink else R.string.whatsapp_number_save))
@@ -80,6 +82,12 @@ class ContactSetupActivity : AppCompatActivity() {
             }
         }
     }
+}
+
+// Keep the decision controls reachable even when a name or transcript fills the dialog.
+@Composable
+internal fun ContactReviewText(text: String) {
+    Column(Modifier.verticalScroll(rememberScrollState())) { Text(text) }
 }
 
 class TeachAnotherNameActivity : AppCompatActivity() {
@@ -283,7 +291,7 @@ private fun NicknameForm(
             )
             is NicknameSpeech.Review -> AlertDialog(
                 onDismissRequest = cancel,
-                title = { Text(stringResource(R.string.nickname_add)) }, text = { Text(pending.text) },
+                title = { Text(stringResource(R.string.nickname_add)) }, text = { ContactReviewText(pending.text) },
                 confirmButton = { Button(onClick = { add(pending.text) }) { Text(stringResource(R.string.btn_yes)) } },
                 dismissButton = { TextButton(onClick = cancel) { Text(stringResource(R.string.btn_cancel)) } }
             )

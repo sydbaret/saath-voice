@@ -1,4 +1,5 @@
 <resources>
+    <string name="voice_touch_only">माइक बंद है। बटन से चुनें। फिर से बोलने के लिए सवाल दोहराएँ।</string>
     <string name="call_type_question">%1$s के लिए वॉइस कॉल या वीडियो कॉल?</string>
     <string name="choose_voice">वॉइस कॉल</string>
     <string name="choose_video">वीडियो कॉल</string>

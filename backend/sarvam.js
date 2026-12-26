@@ -114,11 +114,46 @@ function validPrompt(bytes) {
       if (rate < 8000 || rate > 48000 || bytes.readUInt32LE(offset + 8) !== rate * 2) return false;
     } else if (type === 'data') {
       if (data || !rate || !size || size % 2 || size > 90 * rate * 2) return false;
-      data = true;
+      // Reject digital silence in the PCM chunk, regardless of header or metadata bytes.
+      data = bytes.subarray(offset, offset + size).some(byte => byte !== 0);
+      if (!data) return false;
     }
     offset += size + (size % 2);
   }
   return data && offset === bytes.length;
+}
+
+function invalidResponse() {
+  return new SpeechError(502, 'INVALID_SPEECH_RESPONSE', 'Sarvam returned an invalid speech response.');
+}
+
+// JSON.parse validates syntax but silently keeps the last of repeated keys.
+// Only the top-level fields are consumed. Skip quoted values and nested metadata.
+function providerObject(text) {
+  const result = JSON.parse(text);
+  if (!result || typeof result !== 'object' || Array.isArray(result) || 'error' in result) {
+    throw invalidResponse();
+  }
+  const keys = new Set();
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{' || text[i] === '[') depth++;
+    else if (text[i] === '}' || text[i] === ']') depth--;
+    else if (text[i] === '"') {
+      const start = i;
+      while (text[++i] !== '"') {
+        if (text[i] === '\\') i++;
+      }
+      if (depth !== 1) continue;
+      let next = i + 1;
+      while (/\s/.test(text[next])) next++;
+      if (text[next] !== ':') continue;
+      const key = JSON.parse(text.slice(start, i + 1));
+      if (keys.has(key)) throw invalidResponse();
+      keys.add(key);
+    }
+  }
+  return result;
 }
 
 async function boundedJson(response, limit) {
@@ -134,7 +169,11 @@ async function boundedJson(response, limit) {
     if (total > limit) throw tooLarge;
     chunks.push(bytes);
   }
-  return JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+  try {
+    return providerObject(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total)));
+  } catch {
+    throw invalidResponse();
+  }
 }
 
 async function requestSpeech(path, payload, apiKey, signal, fetchImpl) {
@@ -145,25 +184,26 @@ async function requestSpeech(path, payload, apiKey, signal, fetchImpl) {
     redirect: 'error',
     signal
   });
-  if (!response.ok) {
+  if (response.status !== 200) {
     await response.body?.cancel();
+    if (response.ok) throw invalidResponse();
     throw upstreamError(response.status);
   }
 
   const result = await boundedJson(response, path === '/text-to-speech' ? 12 * 1024 * 1024 : 64 * 1024);
-  if (!result?.error && path === '/speech-to-text' && typeof result?.transcript === 'string') {
+  if (path === '/speech-to-text' && typeof result.transcript === 'string') {
     const transcript = result.transcript.trim();
     if (!transcript) throw new SpeechError(422, 'NO_SPEECH', 'No speech was recognized.');
     return { transcript };
   }
-  if (!result?.error && path === '/text-to-speech' && Array.isArray(result?.audios)) {
+  if (path === '/text-to-speech' && Array.isArray(result.audios) && result.audios.length === 1) {
     const audio = result.audios[0];
     if (typeof audio === 'string') {
       const bytes = Buffer.from(audio, 'base64');
       if (validPrompt(bytes) && bytes.toString('base64') === audio) return { audios: [audio] };
     }
   }
-  throw new SpeechError(502, 'INVALID_SPEECH_RESPONSE', 'Sarvam returned an invalid speech response.');
+  throw invalidResponse();
 }
 
 module.exports = { SpeechError, transcription, synthesis, requestSpeech };

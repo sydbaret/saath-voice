@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.ContactRepository
 import `in`.saath.voice.domain.ContactRepair
+import `in`.saath.voice.domain.StaleContact
 import `in`.saath.voice.domain.UnreadableContacts
 import `in`.saath.voice.domain.command.VoiceVocabulary
 import `in`.saath.voice.domain.command.matchesRelationship
@@ -62,9 +63,12 @@ internal class ContactsViewModel(private val repository: ContactRepository) : Vi
                 repository.contacts.combine(repository.repairs) { people, repairs -> people to repairs }
                     .collect { (contacts, repairs) ->
                         val current = state.value as? ContactsState.Ready
-                        mutableState.value = current?.copy(contacts = contacts, repairs = repairs, filtered = emptyList())
+                        mutableState.value = current?.copy(
+                            contacts = contacts, repairs = repairs, filtered = emptyList(),
+                            pending = current.pending.takeIf { current.deleting || contacts == current.contacts }
+                        )
                             ?: ContactsState.Ready(contacts, repairs = repairs)
-                        search(current?.query.orEmpty())
+                        search(if (contacts.isEmpty()) "" else current?.query.orEmpty())
                     }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -116,12 +120,15 @@ internal class ContactsViewModel(private val repository: ContactRepository) : Vi
         viewModelScope.launch {
             try {
                 when (request) {
-                    Removal.All -> repository.clear()
-                    is Removal.Person -> repository.delete(request.contact.id)
+                    Removal.All -> repository.clear(current.contacts)
+                    is Removal.Person -> repository.delete(request.contact.id, request.contact)
                 }
                 change { copy(deleting = false, pending = null) }
             } catch (cancelled: CancellationException) {
+                change { copy(deleting = false, deleteFailed = true) }
                 throw cancelled
+            } catch (_: StaleContact) {
+                change { copy(deleting = false, pending = null) }
             } catch (_: Exception) {
                 change { copy(deleting = false, deleteFailed = true) }
             }

@@ -1,5 +1,6 @@
 package `in`.saath.voice.backend
 
+import com.google.gson.JsonPrimitive
 import `in`.saath.voice.config.SpeechConfiguration
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -55,8 +56,8 @@ class BackendConnectionManager(
     private var remembered: ByteArray? = null
 
     init {
-        client.onExpired = { session ->
-            scope.launch { if (client.current === session) end(BridgeIssue.EXPIRED, forget = true) }
+        client.onSessionLost = { session, issue ->
+            scope.launch { if (client.current === session) end(issue, forget = true) }
         }
     }
 
@@ -69,9 +70,11 @@ class BackendConnectionManager(
             try {
                 val session = withContext(Dispatchers.IO) { client.pair(cert, code) }
                 if (current.value.generation != number) return@launch
+                config.recognitionProvider = "saaras"
+                withContext(Dispatchers.IO) { config.awaitProviderWrite() }
+                if (current.value.generation != number) return@launch
                 remembered = cert
                 client.useSession(session)
-                config.recognitionProvider = "saaras"
                 current.value = BackendState(connected = true, provider = "saaras", paired = true, generation = number)
                 supervise(session, immediate = false)
             } catch (e: CancellationException) {
@@ -103,7 +106,9 @@ class BackendConnectionManager(
                 if (!immediate) delay(60_000)
                 while (isActive && client.current === session) {
                     val status = session.api.session(session.token)
-                    if (status["active"]?.asBoolean != true) throw PairingFailure(BridgeIssue.EXPIRED)
+                    if (status.has("error") || status["active"] != JsonPrimitive(true)) {
+                        throw PairingFailure(BridgeIssue.EXPIRED)
+                    }
                     delay(60_000)
                 }
             } catch (e: CancellationException) {
@@ -117,10 +122,11 @@ class BackendConnectionManager(
         }
     }
 
-    fun disconnect() = end(null, forget = false)
-    fun unpair() = end(null, forget = true)
+    fun disconnect() { end(null, forget = false) }
+    /** Local access ends immediately. The job covers persistence and the remote attempt. */
+    fun unpair(): Job? = end(null, forget = true)
 
-    private fun end(issue: BridgeIssue?, forget: Boolean) {
+    private fun end(issue: BridgeIssue?, forget: Boolean): Job? {
         pairing?.cancel()
         monitor?.cancel()
         val session = client.current
@@ -133,7 +139,15 @@ class BackendConnectionManager(
         current.value = BackendState(provider = provider, paired = remembered != null, issue = issue,
             generation = current.value.generation + 1)
         // Always clear local access first. The server enforces an independent hard expiry.
-        if (session != null && issue == null) scope.launch(Dispatchers.IO) {
+        if (issue != null) return null
+        return scope.launch(Dispatchers.IO) {
+            try {
+                config.awaitProviderWrite()
+            } catch (_: IOException) {
+                // A restart may still show the paused provider. Never retain access for that reason.
+                android.util.Log.w("Saath", "Unable to persist speech preference")
+            }
+            if (session == null) return@launch
             try {
                 session.api.revoke(session.token)
             } catch (_: IOException) {

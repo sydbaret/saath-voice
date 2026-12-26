@@ -1,6 +1,8 @@
 package `in`.saath.voice.ui
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -112,7 +114,7 @@ internal class SettingsViewModel(private val backend: BackendConnectionManager) 
     val state = backend.state
     fun connect(certificate: ByteArray, code: String) = backend.connect(certificate, code)
     fun disconnect() = backend.disconnect()
-    fun unpair() = backend.unpair()
+    fun unpair() { backend.unpair() }
 }
 
 class SettingsActivity : AppCompatActivity() {
@@ -210,48 +212,57 @@ private fun SettingsPreview() {
     }
 }
 
+private suspend fun readCertificate(context: Context, uri: Uri): ByteArray? = withContext(Dispatchers.IO) {
+    try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val buffer = ByteArray(8193)
+            var size = 0
+            while (size < buffer.size) {
+                val read = input.read(buffer, size, buffer.size - size)
+                if (read <= 0) break
+                size += read
+            }
+            buffer.copyOf(size).takeIf {
+                size <= 8192 && it.decodeToString().startsWith("-----BEGIN CERTIFICATE-----")
+            }
+        }
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+}
+
 @Composable
-private fun PairingForm(
+internal fun PairingForm(
     modifier: Modifier = Modifier,
     remembered: Boolean,
-    connect: (ByteArray, String) -> Unit
+    connect: (ByteArray, String) -> Unit,
+    read: suspend (Context, Uri) -> ByteArray? = ::readCertificate
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var certificate by remember { mutableStateOf<ByteArray?>(null) }
     var invalid by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(false) }
     // A pairing code should not be restored from a saved instance state.
     var code by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
+        if (uri != null) {
+            reading = true
             certificate = null
-            val data = withContext(Dispatchers.IO) {
-                try {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        val buffer = ByteArray(8193)
-                        var size = 0
-                        while (size < buffer.size) {
-                            val read = input.read(buffer, size, buffer.size - size)
-                            if (read <= 0) break
-                            size += read
-                        }
-                        buffer.copyOf(size).takeIf {
-                            size <= 8192 && it.decodeToString().startsWith("-----BEGIN CERTIFICATE-----")
-                        }
-                    }
-                } catch (_: java.io.IOException) {
-                    null
-                } catch (_: SecurityException) {
-                    null
-                }
+            invalid = false
+            scope.launch {
+                certificate = read(context, uri)
+                invalid = certificate == null
+                reading = false
             }
-            certificate = data
-            invalid = data == null
         }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.bridge_steps))
-        OutlinedButton(onClick = { picker.launch(arrayOf("text/plain")) }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(enabled = !reading, onClick = { picker.launch(arrayOf("text/plain")) },
+            modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(if (certificate != null || remembered) R.string.bridge_change else R.string.bridge_choose))
         }
         if (invalid) Text(stringResource(R.string.bridge_certificate_error), color = MaterialTheme.colorScheme.error)
@@ -263,8 +274,13 @@ private fun PairingForm(
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
         Button(
-            onClick = { connect(certificate ?: byteArrayOf(), code); code = "" },
-            enabled = !invalid && (certificate != null || remembered) && code.length == 8,
+            onClick = {
+                if (!reading && !invalid) {
+                    connect(certificate ?: byteArrayOf(), code)
+                    code = ""
+                }
+            },
+            enabled = !reading && !invalid && (certificate != null || remembered) && code.length == 8,
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.connect_sarvam)) }
     }

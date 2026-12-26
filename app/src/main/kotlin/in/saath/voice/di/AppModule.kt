@@ -18,12 +18,16 @@ import `in`.saath.voice.language.LanguageManager
 import `in`.saath.voice.speech.SpeechProviderManager
 import `in`.saath.voice.speech.SpeechRecognizer
 import `in`.saath.voice.speech.SpeechSynthesisProvider
+import `in`.saath.voice.widget.SaathWidgetProvider
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
 val appModule = module {
     single { SpeechConfiguration(androidContext()) }
-    single { LanguageManager(androidContext(), get()) }
+    single {
+        val app = androidContext()
+        LanguageManager(app, get()) { SaathWidgetProvider.refresh(app) }
+    }
     single { BackendClient(get()) }
     single { BackendConnectionManager(get(), get()) }
     single { Room.databaseBuilder(androidContext(), ContactDatabase::class.java, "contacts.db").build() }

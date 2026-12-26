@@ -1,4 +1,5 @@
 <resources>
+    <string name="voice_touch_only">মাইক বন্ধ আছে। বোতাম টিপে বেছে নিন। আবার বলতে চাইলে প্রশ্নটি আর একবার শুনুন।</string>
     <string name="call_type_question">%1$s-কে ভয়েস কল না ভিডিও কল করতে চান?</string>
     <string name="choose_voice">ভয়েস কল</string>
     <string name="choose_video">ভিডিও কল</string>

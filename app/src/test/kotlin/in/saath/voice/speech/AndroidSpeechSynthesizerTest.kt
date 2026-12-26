@@ -10,7 +10,11 @@ import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.config.SpeechConfiguration
 import `in`.saath.voice.language.Language
 import `in`.saath.voice.language.LanguageManager
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,7 +86,7 @@ class AndroidSpeechSynthesizerTest {
 
     private fun render(): ShadowTextToSpeech {
         ShadowTextToSpeech.addLanguageAvailability(Locale.forLanguageTag("hi-IN"))
-        AndroidSpeechSynthesizer(app, "hi-IN").synthesize("हाँ", listener)
+        AndroidSpeechSynthesizer(app, "hi-IN", Dispatchers.Unconfined).synthesize("हाँ", listener)
         val tts = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
         tts.onInitListener.onInit(TextToSpeech.SUCCESS)
         shadowOf(Looper.getMainLooper()).idle()
@@ -145,6 +149,97 @@ class AndroidSpeechSynthesizerTest {
         verifyNoMoreInteractions(listener)
         assertFalse(file.exists())
         assertTrue(tts.isShutdown)
+    }
+
+    @Test fun silentFileFailsEvenWhenEngineOmitsPcmCallbacks() {
+        val tts = render()
+        val file = tts.lastSynthesizeToFile
+        file.writeBytes(silentWav())
+        tts.utteranceProgressListener.onDone("1")
+        shadowOf(Looper.getMainLooper()).idle()
+        verify(listener).onFailure(SpeechFailure.PLAYBACK)
+        verifyNoMoreInteractions(listener)
+        assertFalse(file.exists())
+        assertTrue(tts.isShutdown)
+    }
+
+    @Test fun signalReportedByEngineCannotOverrideSilentOutputFile() {
+        val tts = render()
+        val file = tts.lastSynthesizeToFile
+        file.writeBytes(silentWav())
+        val progress = tts.utteranceProgressListener
+        progress.onBeginSynthesis("1", 16_000, AudioFormat.ENCODING_PCM_16BIT, 1)
+        progress.onAudioAvailable("1", byteArrayOf(0, 1))
+        progress.onDone("1")
+        shadowOf(Looper.getMainLooper()).idle()
+        verify(listener).onFailure(SpeechFailure.PLAYBACK)
+        verifyNoMoreInteractions(listener)
+        assertFalse(file.exists())
+        assertTrue(tts.isShutdown)
+    }
+
+    @Test fun cancellationDuringFileValidationCannotPublishAStaleReadback() {
+        val io = StandardTestDispatcher()
+        ShadowTextToSpeech.addLanguageAvailability(Locale.forLanguageTag("hi-IN"))
+        val provider = AndroidSpeechSynthesizer(app, "hi-IN", io)
+        provider.synthesize("हाँ", listener)
+        val tts = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
+        val main = shadowOf(Looper.getMainLooper())
+        tts.onInitListener.onInit(TextToSpeech.SUCCESS)
+        main.idle()
+        val file = tts.lastSynthesizeToFile
+        file.writeBytes(promptWav())
+        tts.utteranceProgressListener.onDone("1")
+        main.idle()
+        assertTrue(SpeechAudio.owns(app, file))
+        provider.stop()
+        io.scheduler.advanceUntilIdle()
+        main.idleFor(11, java.util.concurrent.TimeUnit.SECONDS)
+        verifyNoInteractions(listener)
+        assertFalse(file.exists())
+        assertTrue(tts.isShutdown)
+    }
+
+    @Test fun validFileStillWorksWhenEngineOmitsPcmCallbacks() {
+        val tts = render()
+        val file = tts.lastSynthesizeToFile
+        try {
+            file.writeBytes(promptWav())
+            tts.utteranceProgressListener.onDone("1")
+            shadowOf(Looper.getMainLooper()).idle()
+            verify(listener).onResult(file.absolutePath)
+            verifyNoMoreInteractions(listener)
+            assertTrue(SpeechAudio.owns(app, file))
+            assertTrue(tts.isShutdown)
+        } finally {
+            SpeechAudio.discard(file)
+        }
+    }
+
+    @Test fun localEnginePcmVariantsCheckSilenceWithoutWideningTheBridgeProfile() {
+        val file = SpeechAudio.create(app, "saath_tts_")
+        try {
+            for (bits in listOf(8, 16, 32)) {
+                val samples = silentWav(40)
+                val wav = ByteBuffer.wrap(samples).order(ByteOrder.LITTLE_ENDIAN)
+                val frameBytes = 2 * bits / 8
+                wav.putShort(20, if (bits == 32) 3 else 1)
+                wav.putShort(22, 2)
+                wav.putInt(28, frameBytes * 16_000)
+                wav.putShort(32, frameBytes.toShort())
+                wav.putShort(34, bits.toShort())
+                if (bits == 8) samples.fill(Byte.MIN_VALUE, 44)
+                if (bits == 32) wav.putFloat(44, -0.0f)
+                file.writeBytes(samples)
+                assertFalse(validAndroidPrompt(file))
+                if (bits == 32) wav.putFloat(44, 0.25f) else samples[44] = 4
+                file.writeBytes(samples)
+                assertTrue(validAndroidPrompt(file))
+                assertThrows(SpeechException::class.java) { validatePromptWav(samples, requireSignal = true) }
+            }
+        } finally {
+            SpeechAudio.discard(file)
+        }
     }
 
     @Test fun playbackTakesOwnershipBeforeTheWatchdogCanFire() {

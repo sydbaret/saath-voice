@@ -26,13 +26,14 @@ data class ContactRow(
     @ColumnInfo(defaultValue = "0") val variationsApproved: Boolean = false,
     val whatsAppNumber: String? = null
 ) {
-    fun toContact() = Contact(exactName, spokenName, hindiPronunciation, bengaliPronunciation,
-        id, relationships, NicknameStorage.decode(nicknames), languageVariations, variationsApproved,
-        whatsAppNumber?.takeIf(Contact::isValidWhatsAppNumber))
+    fun toContact(names: List<String> = NicknameStorage.decode(nicknames)) =
+        Contact(exactName, spokenName, hindiPronunciation, bengaliPronunciation,
+            id, relationships, names, languageVariations, variationsApproved,
+            whatsAppNumber?.takeIf(Contact::isValidWhatsAppNumber))
 }
 
 internal fun Contact.toRow(): ContactRow {
-    require(exactName.isNotBlank() && id.isNotBlank()) { "A contact name and ID are required" }
+    require(Contact.hasDisplayName(exactName) && id.isNotBlank()) { "A contact name and ID are required" }
     require(whatsAppNumber == null || Contact.isValidWhatsAppNumber(whatsAppNumber))
     return ContactRow(id, exactName.trim(), spokenName, hindiPronunciation, bengaliPronunciation,
         NicknameStorage.encode(nicknamesList), relationships, languageVariations, variationsApproved, whatsAppNumber)
