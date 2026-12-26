@@ -1,10 +1,24 @@
 package `in`.saath.voice.ui
 
 import android.content.Intent
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import `in`.saath.voice.backend.BridgeIssue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.provider.Settings
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -17,7 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `in`.saath.voice.R
@@ -51,7 +64,6 @@ class LanguageSelectActivity : AppCompatActivity() {
             val language by model.state.collectAsStateWithLifecycle()
             LanguageScreen(selected = language, back = ::finish, choose = {
                 model.choose(it)
-                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(it.code))
                 finish()
             })
         }
@@ -93,7 +105,7 @@ internal val BackendState.providerName: Int
 
 internal class SettingsViewModel(private val backend: BackendConnectionManager) : ViewModel() {
     val state = backend.state
-    fun connect() = backend.connect()
+    fun connect(certificate: ByteArray, code: String) = backend.connect(certificate, code)
     fun disconnect() = backend.disconnect()
     fun unpair() = backend.unpair()
 }
@@ -103,6 +115,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         render {
             val state by model.state.collectAsStateWithLifecycle()
             SettingsScreen(
@@ -119,32 +132,57 @@ private fun SettingsScreen(
     modifier: Modifier = Modifier,
     state: BackendState,
     back: () -> Unit,
-    connect: () -> Unit,
+    connect: (ByteArray, String) -> Unit,
     disconnect: () -> Unit,
     unpair: () -> Unit,
     accessibility: () -> Unit
 ) {
+    var showConsent by remember { mutableStateOf(false) }
+    if (showConsent) {
+        AlertDialog(
+            onDismissRequest = { showConsent = false },
+            title = { Text(stringResource(R.string.accessibility_heading)) },
+            text = { Text(stringResource(R.string.accessibility_disclosure)) },
+            confirmButton = {
+                TextButton(onClick = { showConsent = false; accessibility() }) {
+                    Text(stringResource(R.string.accessibility_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConsent = false }) { Text(stringResource(R.string.btn_cancel)) }
+            }
+        )
+    }
     Page(modifier, R.string.btn_settings, back) {
         Text(stringResource(R.string.voice_provider_label), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(state.providerName), color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.voice_explanation))
         if (state.failed) {
-            Text(stringResource(R.string.connection_failed), color = MaterialTheme.colorScheme.error)
+            Text(stringResource(when (state.issue) {
+                BridgeIssue.CODE -> R.string.bridge_code_error
+                BridgeIssue.CERTIFICATE -> R.string.bridge_certificate_error
+                BridgeIssue.UNCONFIGURED -> R.string.bridge_missing
+                BridgeIssue.INCOMPATIBLE -> R.string.bridge_old
+                BridgeIssue.EXPIRED -> R.string.bridge_expired
+                else -> R.string.connection_failed
+            }), color = MaterialTheme.colorScheme.error)
         }
         if (state.connected || state.connecting) {
             Text(stringResource(if (state.connecting) R.string.connecting else R.string.voice_connected))
             Button(onClick = disconnect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.btn_disconnect)) }
         } else {
-            Button(onClick = connect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connect_sarvam)) }
+            PairingForm(remembered = state.paired, connect = connect)
         }
         if (state.paired) TextButton(onClick = unpair) { Text(stringResource(R.string.btn_unpair)) }
         HorizontalDivider()
         Text(stringResource(R.string.accessibility_heading), style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(R.string.accessibility_explanation))
-        OutlinedButton(onClick = accessibility, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.accessibility_optional))
+        OutlinedButton(onClick = { showConsent = true }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.accessibility_open))
         }
+        HorizontalDivider()
+        Text(stringResource(R.string.contact_storage_notice))
     }
 }
 
@@ -158,6 +196,66 @@ private fun LanguagePreview() {
 @Composable
 private fun SettingsPreview() {
     SaathTheme {
-        SettingsScreen(state = BackendState(), back = {}, connect = {}, disconnect = {}, unpair = {}, accessibility = {})
+        SettingsScreen(state = BackendState(), back = {}, connect = { _, _ -> }, disconnect = {}, unpair = {}, accessibility = {})
+    }
+}
+
+@Composable
+private fun PairingForm(
+    modifier: Modifier = Modifier,
+    remembered: Boolean,
+    connect: (ByteArray, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var certificate by remember { mutableStateOf<ByteArray?>(null) }
+    var invalid by remember { mutableStateOf(false) }
+    // A pairing code should not be restored from a saved instance state.
+    var code by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            certificate = null
+            val data = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val buffer = ByteArray(8193)
+                        var size = 0
+                        while (size < buffer.size) {
+                            val read = input.read(buffer, size, buffer.size - size)
+                            if (read <= 0) break
+                            size += read
+                        }
+                        buffer.copyOf(size).takeIf {
+                            size <= 8192 && it.decodeToString().startsWith("-----BEGIN CERTIFICATE-----")
+                        }
+                    }
+                } catch (_: java.io.IOException) {
+                    null
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            certificate = data
+            invalid = data == null
+        }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.bridge_steps))
+        OutlinedButton(onClick = { picker.launch(arrayOf("text/plain")) }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(if (certificate != null || remembered) R.string.bridge_change else R.string.bridge_choose))
+        }
+        if (invalid) Text(stringResource(R.string.bridge_certificate_error), color = MaterialTheme.colorScheme.error)
+        OutlinedTextField(
+            value = code, onValueChange = { code = it.filter { digit -> digit in '0'..'9' }.take(8) },
+            label = { Text(stringResource(R.string.bridge_code)) },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+        Button(
+            onClick = { connect(certificate ?: byteArrayOf(), code); code = "" },
+            enabled = !invalid && (certificate != null || remembered) && code.length == 8,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(stringResource(R.string.connect_sarvam)) }
     }
 }

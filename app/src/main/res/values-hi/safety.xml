@@ -1,0 +1,12 @@
+<resources>
+    <string name="safety_voice">WhatsApp खोलूँ? वहाँ %1$s को चुनकर खुद वॉइस कॉल का बटन दबाएँ।</string>
+    <string name="safety_video">WhatsApp खोलूँ? वहाँ %1$s को चुनकर खुद वीडियो कॉल का बटन दबाएँ।</string>
+    <string name="safety_chat">WhatsApp खोलूँ? वहाँ नाम जाँचकर खुद %1$s की चैट खोलें।</string>
+    <string name="safety_find">क्या WhatsApp खोलूँ ताकि आप %1$s को खोज सकें?</string>
+    <string name="safety_handoff">WhatsApp खोलने का अनुरोध भेजा है। आगे बढ़ने से पहले वहाँ व्यक्ति की जानकारी जाँचें।</string>
+    <string name="safety_chats">WhatsApp में नई चैट दबाएँ। आगे बढ़ने से पहले व्यक्ति की जानकारी जाँचें।</string>
+    <string name="safety_unsupported">WhatsApp की स्क्रीन पहचान में नहीं आई। व्यक्ति की जानकारी जाँचकर खुद आगे बढ़ें।</string>
+    <string name="safety_locked">फ़ोन का लॉक खोलकर फिर कोशिश करें।</string>
+    <string name="safety_which_action">क्या करना है? वॉइस कॉल, वीडियो कॉल या चैट खोलो बोलें।</string>
+    <string name="safety_one_person">सिर्फ़ एक व्यक्ति का पूरा नाम और काम फिर से बोलें।</string>
+</resources>

@@ -13,7 +13,7 @@ public final class WhatsAppSearchResultClassifier {
             String description = text(node.getContentDescription());
             String id = text(node.getViewIdResourceName());
             String pkg = text(node.getPackageName());
-            SearchResultType type = classify(pkg, id, name, description);
+            SearchResultType type = classify(pkg, id, name, description, node.isVerifiedIndividual());
             results.add(new WhatsAppSearchResult(type, name, pkg, id, description,
                     node.isClickable(), type == SearchResultType.INDIVIDUAL_CONTACT));
         }
@@ -45,7 +45,7 @@ public final class WhatsAppSearchResultClassifier {
         return value == null ? "" : value.toString().trim();
     }
 
-    private static SearchResultType classify(String pkg, String id, String name, String description) {
+    private static SearchResultType classify(String pkg, String id, String name, String description, boolean verified) {
         if (!"com.whatsapp".equals(pkg) || name.isEmpty()) return SearchResultType.UNSUPPORTED;
         String hints = (id + " " + name + " " + description).toLowerCase(Locale.ROOT);
         if (hints.contains("community") || hints.contains("कम्युनिटी") || hints.contains("কমিউনিটি")) {
@@ -57,6 +57,6 @@ public final class WhatsAppSearchResultClassifier {
         if (hints.contains("message") || hints.contains("संदेश") || hints.contains("মেসেজ")) {
             return SearchResultType.MESSAGE_SEARCH;
         }
-        return SearchResultType.INDIVIDUAL_CONTACT;
+        return verified ? SearchResultType.INDIVIDUAL_CONTACT : SearchResultType.UNSUPPORTED;
     }
 }

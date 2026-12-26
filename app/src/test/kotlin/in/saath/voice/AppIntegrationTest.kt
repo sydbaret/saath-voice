@@ -1,6 +1,22 @@
 package `in`.saath.voice
 
+import android.Manifest
 import android.content.Context
+import android.os.Looper
+import `in`.saath.voice.audio.AudioPlaybackManager
+import `in`.saath.voice.backend.BackendConnectionManager
+import `in`.saath.voice.domain.Contact
+import `in`.saath.voice.domain.interaction.ContactNavigation
+import `in`.saath.voice.domain.interaction.NavigationResult
+import `in`.saath.voice.speech.SpeechRecognizer
+import `in`.saath.voice.speech.SpeechResultListener
+import `in`.saath.voice.speech.SpeechSynthesisProvider
+import `in`.saath.voice.ui.HomeViewModel
+import `in`.saath.voice.ui.VoicePanel
+import org.mockito.ArgumentCaptor
+import org.mockito.Mockito.*
+import org.robolectric.Shadows.shadowOf
+import org.xmlpull.v1.XmlPullParser
 import androidx.test.core.app.ApplicationProvider
 import `in`.saath.voice.config.SpeechConfiguration
 import `in`.saath.voice.data.local.ContactDatabase
@@ -48,6 +64,79 @@ class AppIntegrationTest {
         } finally {
             manager.release()
             graph.get<ContactDatabase>().close()
+        }
+    }
+
+    @Test fun syntheticCaptureReachesExactlyOneConfirmedHandoffThroughTheRealDirectory() = runTest {
+        val app = ApplicationProvider.getApplicationContext<SaathApplication>()
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val graph = GlobalContext.get()
+        val repository = graph.get<ContactRepository>()
+        val speech = mock(SpeechRecognizer::class.java)
+        val actions = mutableListOf<Pair<CommandType, String>>()
+        val navigate = ContactNavigation { type, name, done ->
+            actions += type to name
+            done(NavigationResult.HANDOFF)
+            Runnable {}
+        }
+        val manager = VoiceInteractionManager(app, speech, graph.get(), navigate,
+            mock(SpeechSynthesisProvider::class.java), graph.get(), mock(AudioPlaybackManager::class.java))
+        val home = HomeViewModel(graph.get(), repository, graph.get<BackendConnectionManager>(), manager)
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            val contact = Contact("Test Person", nicknamesList = listOf("Mini"))
+            repository.saveEdit(null, contact, null) { proposed ->
+                assertEquals(contact, graph.get<CommandParser>().resolveAlias("Mini", proposed).matches.single())
+            }
+            home.start(true)
+            home.start(true)
+            main.idle()
+            assertEquals(VoicePanel.Loading, home.state.value.voice)
+            val listener = ArgumentCaptor.forClass(SpeechResultListener::class.java)
+            verify(speech, times(1)).startListening(listener.capture())
+            listener.value.onReadyForSpeech()
+            main.idle()
+            assertEquals(VoicePanel.Listening, home.state.value.voice)
+            listener.value.onResult("find Mini")
+            main.idle()
+            val confirmation = home.state.value.voice as VoicePanel.Confirm
+            assertTrue(confirmation.prompt.contains(contact.exactName))
+            assertNotNull(confirmation.tapReason)
+            assertTrue(actions.isEmpty())
+            home.confirm()
+            home.confirm()
+            main.idle()
+            assertEquals(listOf(CommandType.FIND to contact.exactName), actions)
+            assertTrue(home.state.value.voice is VoicePanel.Success)
+        } finally {
+            manager.release()
+            graph.get<ContactDatabase>().close()
+        }
+    }
+
+    @Test fun backupAndTransferExcludeContactAndAuthorizationStores() {
+        val app = ApplicationProvider.getApplicationContext<SaathApplication>()
+        val expected = setOf("database/.", "sharedpref/speech_config.xml",
+            "sharedpref/contact_prefs.xml", "sharedpref/saath_backend_prefs.xml")
+        val exclusions = mutableMapOf<String, MutableSet<String>>()
+        for (id in listOf(R.xml.backup_rules, R.xml.data_extraction_rules)) {
+            app.resources.getXml(id).use { xml ->
+                var section = ""
+                while (xml.next() != XmlPullParser.END_DOCUMENT) {
+                    if (xml.eventType != XmlPullParser.START_TAG) continue
+                    when (xml.name) {
+                        "full-backup-content", "cloud-backup", "device-transfer" -> section = xml.name
+                        "exclude" -> {
+                            val domain = xml.getAttributeValue(null, "domain")
+                            val path = xml.getAttributeValue(null, "path")
+                            exclusions.getOrPut(section) { mutableSetOf() }.add("$domain/$path")
+                        }
+                    }
+                }
+            }
+        }
+        for (section in listOf("full-backup-content", "cloud-backup", "device-transfer")) {
+            assertTrue(section, exclusions.getValue(section).containsAll(expected))
         }
     }
 }

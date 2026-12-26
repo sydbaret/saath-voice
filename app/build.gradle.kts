@@ -8,18 +8,23 @@ android {
   compileSdk = 36
   buildFeatures { compose = true }
   bundle.language.enableSplit = false
+  // A real Android-to-Node fixture is opt-in and never points at the user's bridge.
+  if (providers.gradleProperty("bridgeContract").isPresent) {
+    sourceSets.getByName("androidTest").java.srcDir("src/bridgeTest/java")
+  }
   testOptions { unitTests.isIncludeAndroidResources = true }
   defaultConfig {
     applicationId = "in.saath.voice"
     minSdk = 29
-    targetSdk = 34
+    targetSdk = 36
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     versionCode = 1
     versionName = "1.0"
   }
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
@@ -38,6 +43,7 @@ dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.bundles.compose)
   implementation(libs.koin.android)
+  implementation(libs.androidx.lifecycle.process)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.androidx.room.runtime)
   ksp(libs.androidx.room.compiler)

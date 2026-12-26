@@ -50,7 +50,8 @@ class AndroidSpeechSynthesizerTest {
         assertEquals(locale, next.currentLanguage)
         assertEquals("হ্যাঁ", next.lastSynthesizeToFileText)
         val prompt = next.lastSynthesizeToFile
-        assertEquals(app.cacheDir, prompt.parentFile)
+        assertTrue(SpeechAudio.owns(app, prompt))
+        assertEquals(app.cacheDir, prompt.parentFile?.parentFile)
         provider.stop()
         assertTrue(next.isShutdown)
         assertFalse(prompt.exists())
@@ -62,7 +63,58 @@ class AndroidSpeechSynthesizerTest {
         val tts = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
         tts.onInitListener.onInit(TextToSpeech.ERROR)
         shadowOf(Looper.getMainLooper()).idle()
-        verify(listener).onError(anyString())
+        verify(listener).onFailure(SpeechFailure.PLAYBACK)
         assertTrue(tts.isShutdown)
+    }
+
+    @Test fun stalledEngineTimesOutOnceAndStaleInitCannotStartIt() {
+        val provider = AndroidSpeechSynthesizer(app, "hi-IN")
+        provider.synthesize("हाँ", listener)
+        val tts = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
+        shadowOf(Looper.getMainLooper()).idleFor(10, java.util.concurrent.TimeUnit.SECONDS)
+        verify(listener).onFailure(SpeechFailure.TIMEOUT)
+        assertTrue(tts.isShutdown)
+        tts.onInitListener.onInit(TextToSpeech.SUCCESS)
+        shadowOf(Looper.getMainLooper()).idle()
+        verifyNoMoreInteractions(listener)
+    }
+
+    private fun render(): ShadowTextToSpeech {
+        ShadowTextToSpeech.addLanguageAvailability(Locale.forLanguageTag("hi-IN"))
+        AndroidSpeechSynthesizer(app, "hi-IN").synthesize("हाँ", listener)
+        val tts = shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance())
+        tts.onInitListener.onInit(TextToSpeech.SUCCESS)
+        shadowOf(Looper.getMainLooper()).idle()
+        return tts
+    }
+
+    @Test fun emptySynthesisDeletesTheFileAndSignalsOnlyOnce() {
+        val tts = render()
+        val file = tts.lastSynthesizeToFile
+        file.writeBytes(byteArrayOf())
+        val progress = tts.utteranceProgressListener
+        progress.onDone("1")
+        progress.onError("1", TextToSpeech.ERROR)
+        shadowOf(Looper.getMainLooper()).idleFor(11, java.util.concurrent.TimeUnit.SECONDS)
+        verify(listener).onFailure(SpeechFailure.PLAYBACK)
+        verifyNoMoreInteractions(listener)
+        assertFalse(file.exists())
+        assertTrue(tts.isShutdown)
+    }
+
+    @Test fun playbackTakesOwnershipBeforeTheWatchdogCanFire() {
+        val tts = render()
+        val file = tts.lastSynthesizeToFile
+        try {
+            file.writeBytes(silentWav())
+            tts.utteranceProgressListener.onDone("1")
+            shadowOf(Looper.getMainLooper()).idleFor(11, java.util.concurrent.TimeUnit.SECONDS)
+            verify(listener).onResult(file.absolutePath)
+            verifyNoMoreInteractions(listener)
+            assertTrue(SpeechAudio.owns(app, file))
+            assertTrue(tts.isShutdown)
+        } finally {
+            SpeechAudio.discard(file)
+        }
     }
 }

@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -32,6 +34,10 @@ class ContactListActivity : AppCompatActivity() {
             ContactsScreen(
                 state = state, back = ::finish, retry = model::load, search = model::search,
                 requestRemoval = model::requestRemoval, confirmRemoval = model::confirmRemoval,
+                recover = model::recover, repair = { key ->
+                    startActivity(Intent(this, ContactSetupActivity::class.java)
+                        .putExtra(ContactEditorViewModel.REPAIR_KEY, key))
+                },
                 edit = { contact ->
                     val intent = Intent(this, ContactSetupActivity::class.java)
                     if (contact != null) intent.putExtra(TeachAnotherNameActivity.EXTRA_CONTACT_ID, contact.id)
@@ -52,6 +58,8 @@ private fun ContactsScreen(
     state: ContactsState,
     back: () -> Unit,
     retry: () -> Unit,
+    recover: () -> Unit,
+    repair: (String) -> Unit,
     search: (String) -> Unit,
     edit: (Contact?) -> Unit,
     teach: (Contact) -> Unit,
@@ -62,7 +70,13 @@ private fun ContactsScreen(
         PageHeader(title = R.string.title_contact_list, back = back)
         when (state) {
             ContactsState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            ContactsState.Error -> Notice(Modifier.padding(20.dp), R.string.load_failed, retry)
+            is ContactsState.Error -> Column(Modifier.padding(20.dp)) {
+                Notice(message = R.string.load_failed, retry = retry)
+                if (state.mayRecover) {
+                    Text(stringResource(R.string.unreadable_import))
+                    Button(onClick = recover) { Text(stringResource(R.string.recover_import)) }
+                }
+            }
             is ContactsState.Ready -> {
                 val filtered = state.filtered
                 LazyColumn(
@@ -74,6 +88,15 @@ private fun ContactsScreen(
                             Icon(Icons.Default.Add, null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.btn_add_person))
+                        }
+                    }
+                    if (state.repairs.isNotEmpty()) {
+                        item { Text(stringResource(R.string.review_import), style = MaterialTheme.typography.titleMedium) }
+                        items(state.repairs.size) { index ->
+                            val entry = state.repairs[index]
+                            OutlinedButton(onClick = { repair(entry.key) }, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.review_record, index + 1))
+                            }
                         }
                     }
                     if (state.contacts.isNotEmpty()) {
@@ -159,9 +182,16 @@ private fun ContactCard(
             }
             HorizontalDivider()
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = edit) { Text(stringResource(R.string.btn_edit)) }
-                TextButton(onClick = teach) { Text(stringResource(R.string.btn_teach)) }
-                TextButton(onClick = delete) {
+                val editLabel = stringResource(R.string.edit_person, contact.exactName)
+                val teachLabel = stringResource(R.string.teach_person, contact.exactName)
+                val deleteLabel = stringResource(R.string.delete_person, contact.exactName)
+                TextButton(onClick = edit, modifier = Modifier.semantics { contentDescription = editLabel }) {
+                    Text(stringResource(R.string.btn_edit))
+                }
+                TextButton(onClick = teach, modifier = Modifier.semantics { contentDescription = teachLabel }) {
+                    Text(stringResource(R.string.btn_teach))
+                }
+                TextButton(onClick = delete, modifier = Modifier.semantics { contentDescription = deleteLabel }) {
                     Text(stringResource(R.string.btn_delete), color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -176,7 +206,7 @@ private fun ContactsAndCardPreview() {
     SaathTheme {
         ContactsScreen(
             state = ContactsState.Ready(listOf(contact)), back = {}, retry = {}, search = {}, edit = {},
-            teach = {}, requestRemoval = {}, confirmRemoval = {}
+            teach = {}, requestRemoval = {}, confirmRemoval = {}, repair = {}, recover = {}
         )
     }
 }

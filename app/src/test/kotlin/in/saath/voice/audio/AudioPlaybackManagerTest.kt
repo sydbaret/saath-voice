@@ -2,6 +2,10 @@ package `in`.saath.voice.audio
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.media.AudioManager
+import `in`.saath.voice.speech.SpeechAudio
+import `in`.saath.voice.speech.silentWav
+import org.robolectric.Shadows.shadowOf
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import org.junit.Assert.*
@@ -22,7 +26,7 @@ class AudioPlaybackManagerTest {
     private val players = mutableListOf<Pair<MediaPlayer, ShadowMediaPlayer>>()
 
     private fun playClip(): File {
-        val clip = File.createTempFile("prompt", ".wav", app.cacheDir)
+        val clip = SpeechAudio.create(app, "saath_tts_").apply { writeBytes(silentWav()) }
         val source = DataSource.toDataSource(clip.absolutePath)
         ShadowMediaPlayer.addMediaInfo(source, ShadowMediaPlayer.MediaInfo())
         playback.play(clip.absolutePath)
@@ -61,6 +65,55 @@ class AudioPlaybackManagerTest {
             verify(listener, never()).onPlaybackCompleted()
         } finally {
             other.delete()
+        }
+    }
+
+    @Test fun focusDenialFailsAndSuppressesStaleCompletion() {
+        playback.setListener(listener)
+        ShadowMediaPlayer.setCreateListener { player, shadow -> players.add(player to shadow) }
+        val audio = shadowOf(app.getSystemService(AudioManager::class.java))
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        val file = playClip()
+        val (player, shadow) = players.single()
+        val stale = shadow.onCompletionListener
+        shadow.invokePreparedListener()
+        stale.onCompletion(player)
+        verify(listener).onPlaybackError(anyString())
+        verify(listener, never()).onPlaybackCompleted()
+        assertFalse(file.exists())
+        assertEquals(AudioPlaybackManager.PlaybackState.ERROR, playback.currentState)
+    }
+
+    @Test fun interruptedPlaybackAbandonsFocusAndDoesNotCompleteAfterward() {
+        playback.setListener(listener)
+        ShadowMediaPlayer.setCreateListener { player, shadow -> players.add(player to shadow) }
+        val audio = shadowOf(app.getSystemService(AudioManager::class.java))
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val file = playClip()
+        val (player, shadow) = players.single()
+        val stale = shadow.onCompletionListener
+        shadow.invokePreparedListener()
+        val focus = audio.lastAudioFocusRequest
+        focus.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        stale.onCompletion(player)
+        verify(listener).onPlaybackError(anyString())
+        verify(listener, never()).onPlaybackCompleted()
+        assertSame(focus.audioFocusRequest, audio.lastAbandonedAudioFocusRequest)
+        assertFalse(file.exists())
+        assertEquals(AudioPlaybackManager.PlaybackState.ERROR, playback.currentState)
+    }
+
+    @Test fun rejectsAnUnownedFileEvenInTheDedicatedDirectory() {
+        playback.setListener(listener)
+        val owned = SpeechAudio.create(app, "saath_tts_")
+        val other = File.createTempFile("different", ".wav", owned.parentFile)
+        try {
+            playback.play(other.absolutePath)
+            verify(listener).onPlaybackError(anyString())
+            assertTrue(other.exists())
+        } finally {
+            other.delete()
+            SpeechAudio.discard(owned)
         }
     }
 }

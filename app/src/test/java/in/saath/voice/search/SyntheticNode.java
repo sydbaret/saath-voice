@@ -2,6 +2,9 @@ package in.saath.voice.search;
 import in.saath.voice.domain.search.SearchResultNode;
 import java.util.List;
 public class SyntheticNode implements SearchResultNode {
+    private boolean verified;
+    public SyntheticNode verifiedIdentity() { verified = true; return this; }
+    @Override public boolean isVerifiedIndividual() { return verified; }
     private final String className;
     private final String text;
     private final String contentDescription;

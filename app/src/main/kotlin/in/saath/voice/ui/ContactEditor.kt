@@ -5,6 +5,10 @@ import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,9 +35,26 @@ class ContactSetupActivity : AppCompatActivity() {
             EditorScreen(
                 state = state, title = if (intent.hasExtra(TeachAnotherNameActivity.EXTRA_CONTACT_ID))
                     R.string.dialog_title_edit else R.string.dialog_title_add,
-                back = ::finish, retry = model::load, save = model::save
+                back = ::finish, retry = model::reload, save = model::save
             ) { editing ->
+                editing.repairSource?.let { source ->
+                    Text(stringResource(R.string.repair_instructions))
+                    SelectionContainer { Text(source, style = MaterialTheme.typography.bodyMedium) }
+                    editing.replacementConfirmed?.let { confirmed ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                            value = confirmed, enabled = !editing.saving, role = Role.Checkbox,
+                            onValueChange = model::confirmDocumentReplacement
+                        ), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(confirmed, onCheckedChange = null)
+                            Text(stringResource(R.string.replace_import_document))
+                        }
+                    }
+                }
                 ContactForm(state = editing, change = model::change)
+                if (editing.repairSource != null) {
+                    NicknameForm(state = editing, change = model::change, add = model::addNickname,
+                        speak = null, cancel = model::cancelSpeech)
+                }
             }
         }
     }
@@ -59,7 +80,7 @@ class TeachAnotherNameActivity : AppCompatActivity() {
             val state by model.state.collectAsStateWithLifecycle()
             EditorScreen(
                 state = state, title = R.string.btn_teach,
-                back = ::finish, retry = model::load, save = model::save
+                back = ::finish, retry = model::reload, save = model::save
             ) { editing ->
                 NicknameForm(
                     state = editing, change = model::change, add = model::addNickname,
@@ -74,7 +95,7 @@ class TeachAnotherNameActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations && (model.state.value as? EditorState.Editing)?.speech == NicknameSpeech.Listening) {
+        if (!isChangingConfigurations && (model.state.value as? EditorState.Editing)?.recording == true) {
             model.cancelSpeech()
         }
         super.onStop()
@@ -97,6 +118,10 @@ private fun EditorScreen(
             EditorState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
             EditorState.Error -> Notice(message = R.string.load_failed, retry = retry)
             is EditorState.Editing -> {
+                if (state.stale) {
+                    Notice(message = R.string.contact_changed, retry = retry)
+                    return@Page
+                }
                 content(state)
                 state.error?.let {
                     Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -104,7 +129,8 @@ private fun EditorScreen(
                 }
                 Button(
                     onClick = save, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    enabled = !state.saving && state.speech !is NicknameSpeech.Review && state.speech != NicknameSpeech.Listening
+                    enabled = !state.saving && state.speech !is NicknameSpeech.Review && !state.recording &&
+                        state.replacementConfirmed != false
                 ) { Text(stringResource(if (state.saving) R.string.saving else R.string.btn_save)) }
             }
         }
@@ -120,6 +146,7 @@ private fun ContactForm(
     val draft = state.draft
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(stringResource(R.string.contact_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.contact_storage_notice), style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
             draft.exactName, { change(draft.copy(exactName = it)) }, Modifier.fillMaxWidth(),
             singleLine = true, enabled = !state.saving, isError = state.error == R.string.err_exact_name_required,
@@ -146,11 +173,11 @@ private fun NicknameForm(
     state: EditorState.Editing,
     change: (ContactDraft) -> Unit,
     add: (String) -> Unit,
-    speak: (Boolean) -> Unit,
+    speak: ((Boolean) -> Unit)?,
     cancel: () -> Unit
 ) {
     val draft = state.draft
-    val enabled = !state.saving && state.speech != NicknameSpeech.Listening && state.speech !is NicknameSpeech.Review
+    val enabled = !state.saving && !state.recording && state.speech !is NicknameSpeech.Review
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(draft.exactName, style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(
@@ -161,7 +188,9 @@ private fun NicknameForm(
         draft.nicknames.forEach { nickname ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(nickname, Modifier.weight(1f))
-                TextButton(enabled = enabled, onClick = { change(draft.copy(nicknames = draft.nicknames - nickname)) }) {
+                val removeLabel = stringResource(R.string.remove_named, nickname, draft.exactName)
+                TextButton(enabled = enabled, modifier = Modifier.semantics { contentDescription = removeLabel },
+                    onClick = { change(draft.copy(nicknames = draft.nicknames - nickname)) }) {
                     Text(stringResource(R.string.remove_nickname))
                 }
             }
@@ -174,14 +203,20 @@ private fun NicknameForm(
             FilledTonalButton(enabled = enabled, onClick = { add(draft.newNickname) }) {
                 Text(stringResource(R.string.nickname_add))
             }
-            OutlinedButton(enabled = enabled, onClick = { speak(false) }) { Text(stringResource(R.string.nickname_speak)) }
-            TextButton(enabled = enabled && draft.nicknames.isNotEmpty(), onClick = { speak(true) }) {
-                Text(stringResource(R.string.nickname_test))
+            if (speak != null) {
+                OutlinedButton(enabled = enabled, onClick = { speak(false) }) { Text(stringResource(R.string.nickname_speak)) }
+                TextButton(enabled = enabled && draft.nicknames.isNotEmpty(), onClick = { speak(true) }) {
+                    Text(stringResource(R.string.nickname_test))
+                }
             }
         }
         when (val pending = state.speech) {
-            NicknameSpeech.Listening -> {
-                Text(stringResource(R.string.voice_state_listening))
+            is NicknameSpeech.Active -> {
+                Text(stringResource(when (pending) {
+                    NicknameSpeech.Starting -> R.string.ui_loading
+                    NicknameSpeech.Listening -> R.string.voice_state_listening
+                    NicknameSpeech.Transcribing -> R.string.transcribing
+                }), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 TextButton(onClick = cancel) { Text(stringResource(R.string.voice_stop_label)) }
             }
             is NicknameSpeech.Test -> Text(

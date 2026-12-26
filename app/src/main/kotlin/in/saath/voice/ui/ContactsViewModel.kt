@@ -4,36 +4,32 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.ContactRepository
+import `in`.saath.voice.domain.ContactRepair
+import `in`.saath.voice.domain.UnreadableContacts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal sealed interface ContactsState {
     data object Loading : ContactsState
-    data object Error : ContactsState
+    data class Error(val mayRecover: Boolean) : ContactsState
     data class Ready(
         val contacts: List<Contact>,
         val query: String = "",
+        val filtered: List<Contact> = contacts,
+        val repairs: List<ContactRepair> = emptyList(),
         val pending: Removal? = null,
         val deleting: Boolean = false,
         val deleteFailed: Boolean = false
-    ) : ContactsState {
-        val filtered: List<Contact>
-            get() {
-                val term = query.trim().takeIf { it.isNotEmpty() } ?: return contacts
-                return contacts.filter { contact ->
-                    with(contact) {
-                        listOf(exactName, spokenName, relationships, hindiPronunciation, bengaliPronunciation)
-                            .any { it.contains(term, ignoreCase = true) } ||
-                            nicknamesList.any { it.contains(term, ignoreCase = true) }
-                    }
-                }
-            }
-    }
+    ) : ContactsState
 }
 
 internal sealed interface Removal {
@@ -45,23 +41,34 @@ internal class ContactsViewModel(private val repository: ContactRepository) : Vi
     private val mutableState = MutableStateFlow<ContactsState>(ContactsState.Loading)
     val state = mutableState.asStateFlow()
     private var loading: Job? = null
+    private var filtering: Job? = null
 
     init {
         load()
     }
 
-    fun load() {
+    fun load() = load(recover = false)
+    fun recover() = load(recover = true)
+
+    private fun load(recover: Boolean) {
         loading?.cancel()
+        filtering?.cancel()
         mutableState.value = ContactsState.Loading
         loading = viewModelScope.launch {
-            repository.contacts
-                .catch { mutableState.value = ContactsState.Error }
-                .collect { contacts ->
-                    mutableState.update { previous ->
-                        (previous as? ContactsState.Ready)?.copy(contacts = contacts)
-                            ?: ContactsState.Ready(contacts)
+            try {
+                if (recover) repository.startRecovery()
+                repository.contacts.combine(repository.repairs) { people, repairs -> people to repairs }
+                    .collect { (contacts, repairs) ->
+                        val current = state.value as? ContactsState.Ready
+                        mutableState.value = current?.copy(contacts = contacts, repairs = repairs, filtered = emptyList())
+                            ?: ContactsState.Ready(contacts, repairs = repairs)
+                        search(current?.query.orEmpty())
                     }
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value = ContactsState.Error(error is UnreadableContacts)
+            }
         }
     }
 
@@ -69,7 +76,29 @@ internal class ContactsViewModel(private val repository: ContactRepository) : Vi
         mutableState.update { if (it is ContactsState.Ready) it.block() else it }
     }
 
-    fun search(query: String) = change { copy(query = query) }
+    fun search(query: String) {
+        val current = state.value as? ContactsState.Ready ?: return
+        filtering?.cancel()
+        val people = current.contacts
+        val term = Contact.normalized(query)
+        change { copy(query = query) }
+        filtering = viewModelScope.launch {
+            val matches = when {
+                term.isEmpty() -> people
+                people.size < 32 -> matching(people, term)
+                else -> withContext(Dispatchers.Default) { matching(people, term) }
+            }
+            change { copy(filtered = matches) }
+        }
+    }
+
+    private suspend fun matching(people: List<Contact>, term: String): List<Contact> {
+        val context = currentCoroutineContext()
+        return people.filter { contact ->
+            context.ensureActive()
+            contact.searchTerms.any { it.contains(term) } || contact.relationTerms.any { it.contains(term) }
+        }
+    }
 
     fun requestRemoval(pending: Removal?) {
         change { if (deleting) this else copy(pending = pending, deleteFailed = false) }

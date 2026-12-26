@@ -13,9 +13,13 @@ import in.saath.voice.domain.ContactRepository;
 import in.saath.voice.domain.command.CommandParser;
 import in.saath.voice.domain.command.CommandType;
 import in.saath.voice.speech.SpeechRecognizer;
+import in.saath.voice.speech.SpeechFailure;
 import in.saath.voice.speech.SpeechResultListener;
 import in.saath.voice.speech.SpeechSynthesisProvider;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import kotlin.coroutines.CoroutineContext;
+import kotlinx.coroutines.CoroutineDispatcher;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import kotlin.Unit;
@@ -44,6 +48,14 @@ public class VoiceInteractionManagerTest {
     private SharedPreferences prefs;
     private Function1<? super NavigationResult, Unit> finishNavigation;
     private boolean navigationStopped;
+    private AudioPlaybackManager.PlaybackStateListener playbackListener;
+    private boolean completePlayback = true;
+    private boolean readyImmediately = true;
+    private long elapsed;
+    private final ArrayDeque<Runnable> queued = new ArrayDeque<>();
+    private final CoroutineDispatcher worker = new CoroutineDispatcher() {
+        @Override public void dispatch(CoroutineContext context, Runnable block) { queued.add(block); }
+    };
 
     @Before
     public void setUp() {
@@ -55,9 +67,24 @@ public class VoiceInteractionManagerTest {
         config.setLanguageCode("hi");
         when(contacts.loadAll()).thenReturn(List.of(new Contact("Rishu", "Rishu", "", "")));
         doAnswer(invocation -> {
-            listeners.add(invocation.getArgument(0));
+            SpeechResultListener listener = invocation.getArgument(0);
+            listeners.add(listener);
+            if (readyImmediately) listener.onReadyForSpeech();
             return null;
         }).when(mockRecognizer).startListening(any());
+        when(mockSynthesis.isAvailable()).thenReturn(true);
+        doAnswer(invocation -> {
+            invocation.<SpeechResultListener>getArgument(1).onResult("prompt.wav");
+            return null;
+        }).when(mockSynthesis).synthesize(anyString(), any());
+        doAnswer(invocation -> {
+            playbackListener = invocation.getArgument(0);
+            return null;
+        }).when(mockPlayback).setListener(any());
+        doAnswer(invocation -> {
+            if (completePlayback) playbackListener.onPlaybackCompleted();
+            return null;
+        }).when(mockPlayback).play(anyString());
         ContactNavigation navigation = (action, name, finish) -> {
             assertEquals("Rishu", name);
             actions.add(action);
@@ -65,7 +92,7 @@ public class VoiceInteractionManagerTest {
             return () -> navigationStopped = true;
         };
         manager = new VoiceInteractionManager(context, mockRecognizer, new CommandParser(contacts, config),
-                navigation, mockSynthesis, config, mockPlayback);
+                navigation, mockSynthesis, config, mockPlayback, () -> elapsed, worker);
         manager.setCallback(cb);
     }
 
@@ -78,6 +105,32 @@ public class VoiceInteractionManagerTest {
     public void start_callsOnListening() {
         manager.start();
         assertTrue(cb.onListeningCalled);
+    }
+
+    @Test
+    public void cueRequiresActualCaptureAndIgnoresStaleOrOutOfOrderReadySignals() {
+        readyImmediately = false;
+        manager.start();
+        assertFalse(cb.onListeningCalled);
+        listeners.get(0).onReadyForSpeech();
+        assertTrue(cb.onListeningCalled);
+        say("call Rishu");
+        assertEquals(0, cb.replyStarts);
+        listeners.get(0).onReadyForSpeech();
+        assertEquals(0, cb.replyStarts);
+        SpeechResultListener reply = listeners.get(1);
+        reply.onReadyForSpeech();
+        reply.onReadyForSpeech();
+        assertEquals(1, cb.replyStarts);
+        reply.onTranscribing();
+        shadowOf(Looper.getMainLooper()).idle();
+        reply.onReadyForSpeech();
+        assertEquals(1, cb.transcriptions);
+        assertEquals(1, cb.replyStarts);
+        manager.cancel();
+        reply.onResult("yes");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(actions.isEmpty());
     }
 
     @Test
@@ -128,10 +181,12 @@ public class VoiceInteractionManagerTest {
         manager.start();
         say("call Unknown");
         assertTrue(cb.failure.contains("কাউকে পাওয়া যায়নি"));
+        assertEquals(Recovery.ADD_CONTACT, cb.recovery);
         when(contacts.loadAll()).thenReturn(List.of(new Contact("Rishu", "", "", ""), new Contact("Rishu", "", "", "")));
         manager.start();
         say("call Rishu");
         assertTrue(cb.failure.contains("একাধিক"));
+        assertEquals(Recovery.CHOOSE_CONTACT, cb.recovery);
         assertTrue(actions.isEmpty());
     }
 
@@ -216,6 +271,7 @@ public class VoiceInteractionManagerTest {
 
     @Test
     public void recognitionWaitsForPlaybackCompletion() {
+        completePlayback = false;
         when(mockSynthesis.isAvailable()).thenReturn(true);
         doAnswer(invocation -> {
             invocation.<SpeechResultListener>getArgument(1).onResult("prompt.wav");
@@ -234,6 +290,351 @@ public class VoiceInteractionManagerTest {
         assertEquals(List.of(CommandType.FIND), actions);
     }
 
+
+    @Test
+    public void missingReadbackNeverStartsReplyCaptureButExplicitTouchStillWorks() {
+        when(mockSynthesis.isAvailable()).thenReturn(false);
+        manager.start();
+        say("call Rishu");
+        assertTrue(cb.prompt.contains("WhatsApp"));
+        assertNotNull(cb.tapReason);
+        assertEquals(0, cb.replyStarts);
+        assertEquals(1, listeners.size());
+        say("yes"); // queued duplicate result from the command listener
+        assertTrue(actions.isEmpty());
+        manager.confirm();
+        assertEquals(List.of(CommandType.CALL), actions);
+    }
+
+    @Test
+    public void clarificationWithoutPlaybackEndsWithExplicitRetry() {
+        when(mockSynthesis.isAvailable()).thenReturn(false);
+        manager.start();
+        say("call");
+        assertNotNull(cb.clarification);
+        assertEquals(Recovery.RETRY, cb.recovery);
+        assertEquals(1, listeners.size());
+        manager.confirm();
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test
+    public void failedSynthesisCanOnlyArmVoiceAfterDeliberateSuccessfulRepeat() {
+        doAnswer(invocation -> {
+            SpeechResultListener listener = invocation.getArgument(1);
+            listener.onFailure(SpeechFailure.CREDITS);
+            listener.onResult("stale.wav");
+            return null;
+        }).when(mockSynthesis).synthesize(anyString(), any());
+        manager.start();
+        say("call Rishu");
+        assertNotNull(cb.tapReason);
+        assertEquals(1, listeners.size());
+        assertEquals(0, cb.replyStarts);
+        verify(mockPlayback, never()).play(anyString());
+        doAnswer(invocation -> {
+            invocation.<SpeechResultListener>getArgument(1).onResult("repeat.wav");
+            return null;
+        }).when(mockSynthesis).synthesize(anyString(), any());
+        manager.repeatPrompt();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, cb.replyStarts);
+        say("yes");
+        assertEquals(List.of(CommandType.CALL), actions);
+    }
+
+    @Test
+    public void thrownSynthesisAndPlaybackExceptionsStayTapOnly() {
+        doThrow(new IllegalStateException("private diagnostics"))
+            .when(mockSynthesis).synthesize(anyString(), any());
+        manager.start();
+        say("call Rishu");
+        assertNotNull(cb.tapReason);
+        assertFalse(cb.tapReason.contains("private"));
+        assertEquals(1, listeners.size());
+        manager.cancel();
+        cb.tapReason = null;
+        doAnswer(invocation -> {
+            invocation.<SpeechResultListener>getArgument(1).onResult("prompt.wav");
+            return null;
+        }).when(mockSynthesis).synthesize(anyString(), any());
+        doThrow(new IllegalStateException()).when(mockPlayback).play(anyString());
+        manager.start();
+        say("open chat Rishu");
+        assertNotNull(cb.tapReason);
+        assertEquals(2, listeners.size());
+        manager.cancel();
+        manager.confirm();
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test
+    public void disconnectedSessionCannotPlayReturnedFileOrArmReplyDuringPlayback() {
+        when(mockSynthesis.isAvailable()).thenReturn(true, false);
+        manager.start();
+        say("call Rishu");
+        verify(mockPlayback, never()).play(anyString());
+        assertNotNull(cb.tapReason);
+        assertEquals(1, listeners.size());
+        cb.tapReason = null;
+        completePlayback = false;
+        when(mockSynthesis.isAvailable()).thenReturn(true);
+        manager.repeatPrompt();
+        shadowOf(Looper.getMainLooper()).idle();
+        verify(mockPlayback).play("prompt.wav");
+        when(mockSynthesis.isAvailable()).thenReturn(false);
+        playbackListener.onPlaybackCompleted();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNotNull(cb.tapReason);
+        assertEquals(1, listeners.size());
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test
+    public void focusLossStopAndStaleCompletionNeverRearmVoice() {
+        completePlayback = false;
+        manager.start();
+        say("call Rishu");
+        var old = playbackListener;
+        old.onPlaybackError("focus denied or lost");
+        old.onPlaybackCompleted();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNotNull(cb.tapReason);
+        assertEquals(1, listeners.size());
+        manager.repeatPrompt();
+        shadowOf(Looper.getMainLooper()).idle();
+        var repeated = playbackListener;
+        repeated.onStateChanged(AudioPlaybackManager.PlaybackState.CANCELLED);
+        repeated.onPlaybackCompleted();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, listeners.size());
+        assertEquals(0, cb.replyStarts);
+        manager.cancel();
+        old.onPlaybackCompleted();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test
+    public void conflictingRecognitionEndsSpokenConfirmationAndRejectsLateYes() {
+        manager.start();
+        say("call Rishu");
+        SpeechResultListener reply = listeners.get(1);
+        reply.onFailure(SpeechFailure.UNCERTAIN);
+        reply.onResult("yes");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNotNull(cb.tapReason);
+        assertEquals(2, listeners.size());
+        assertTrue(actions.isEmpty());
+        manager.confirm();
+        assertEquals(List.of(CommandType.CALL), actions);
+    }
+
+    @Test
+    public void slowReplyGetsSeparateStartCaptureAndTranscriptionBudgets() {
+        manager.start();
+        say("call Rishu");
+        SpeechResultListener reply = listeners.get(1);
+        advance(6_000);
+        reply.onSpeechStarted();
+        shadowOf(Looper.getMainLooper()).idle();
+        advance(8_000);
+        reply.onTranscribing();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, cb.transcriptions);
+        advance(14_000);
+        say("yes");
+        assertEquals(List.of(CommandType.CALL), actions);
+    }
+
+    @Test
+    public void repeatedSpeechStartDoesNotExtendACaptureAndLateTranscriptsExpire() {
+        manager.start();
+        say("call Rishu");
+        SpeechResultListener reply = listeners.get(1);
+        reply.onSpeechStarted();
+        shadowOf(Looper.getMainLooper()).idle();
+        advance(28_000);
+        reply.onSpeechStarted();
+        shadowOf(Looper.getMainLooper()).idle();
+        advance(2_000);
+        assertEquals(Recovery.RETRY, cb.recovery);
+        say("yes");
+        manager.start();
+        say("call Rishu");
+        listeners.get(listeners.size() - 1).onTranscribing();
+        shadowOf(Looper.getMainLooper()).idle();
+        elapsed += 16_001; // Simulated device sleep. Handler time did not advance.
+        say("yes");
+        manager.confirm();
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test
+    public void tapAfterSleepDoesNotBeatTimeoutRunnable() {
+        manager.start();
+        say("call Rishu");
+        elapsed += config.getConfirmationTimeoutMs();
+        manager.confirm();
+        assertTrue(actions.isEmpty());
+        assertNotNull(cb.failure);
+    }
+
+    @Test
+    public void standaloneUniqueRecipientCanSupplyTheMissingVerbAndFullRequestWins() {
+        manager.start();
+        say("Rishu");
+        assertNotNull(cb.clarification);
+        assertNull(cb.prompt);
+        say("video call");
+        assertTrue(cb.prompt.contains("Rishu"));
+        say("yes");
+        assertEquals(List.of(CommandType.VIDEO_CALL), actions);
+        manager.cancel();
+        manager.start();
+        say("open chat");
+        say("call Rishu");
+        say("yes");
+        assertEquals(List.of(CommandType.VIDEO_CALL, CommandType.CALL), actions);
+    }
+
+    @Test
+    public void incompleteRepliesAreBoundedAndCancelledFieldsCannotLeak() {
+        manager.start();
+        say("call");
+        say("video call");
+        assertEquals(2, cb.replyStarts);
+        say("open chat");
+        assertEquals(Recovery.RETRY, cb.recovery);
+        assertNull(cb.prompt);
+        manager.start();
+        say("Rishu");
+        say("cancel");
+        manager.start();
+        say("call");
+        assertNull(cb.prompt);
+        manager.confirm();
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test
+    public void competingRecipientsAndPartialCallsAskForOneFullRequest() {
+        when(contacts.loadAll()).thenReturn(List.of(new Contact("Joanne")));
+        manager.start();
+        say("call Ann");
+        assertNotNull(cb.clarification);
+        assertNull(cb.prompt);
+        say("call son aur daughter");
+        assertNull(cb.prompt);
+        say("cancel");
+        manager.confirm();
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test
+    public void unknownEmptyAndCancellationDeliverExactlyOneResponsePerTurn() {
+        manager.start();
+        say("");
+        assertEquals(1, cb.clarifications);
+        assertEquals(1, cb.replyStarts);
+        say("unknown thing");
+        assertEquals(2, cb.clarifications);
+        assertEquals(2, cb.replyStarts);
+        say("cancel");
+        say("yes"); // stale listener
+        assertEquals(1, cb.cancellations);
+        assertNull(cb.failure);
+        assertNull(cb.prompt);
+        assertTrue(actions.isEmpty());
+        manager.start();
+        say("unknown thing");
+        say("unknown thing");
+        say("unknown thing");
+        assertEquals(1, cb.failures);
+        assertEquals(Recovery.RETRY, cb.recovery);
+        assertNotNull(cb.failure);
+        assertNull(cb.success);
+    }
+
+    private void directory(int size) {
+        List<Contact> contactsToLoad = new ArrayList<>();
+        for (int i = 1; i < size; i++) contactsToLoad.add(new Contact("Sample " + i));
+        contactsToLoad.add(new Contact("Rishu"));
+        when(contacts.loadAll()).thenReturn(List.copyOf(contactsToLoad));
+    }
+
+    private void runWorker() throws InterruptedException {
+        assertEquals(1, queued.size());
+        Thread thread = new Thread(queued.remove());
+        thread.start();
+        thread.join(5_000);
+        assertFalse("Worker should finish the snapshot", thread.isAlive());
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test
+    public void largerDirectoriesScanAwayFromMainAndRecheckOnceBeforeActing() throws InterruptedException {
+        int completed = 0;
+        for (int size : List.of(10, 100, 1_000)) {
+            directory(size);
+            cb.prompt = null;
+            manager.start();
+            say("call Rishu");
+            if (size > 10) {
+                assertNull(cb.prompt);
+                runWorker();
+            }
+            assertNotNull(cb.prompt);
+            manager.confirm();
+            manager.confirm();
+            if (size > 10) {
+                assertEquals(completed, actions.size());
+                runWorker();
+            }
+            assertEquals(++completed, actions.size());
+            assertTrue(queued.isEmpty());
+            manager.cancel();
+        }
+    }
+
+    @Test
+    public void cancelledExpiredOrChangedDirectoryCannotAuthorizeQueuedWork() throws InterruptedException {
+        directory(100);
+        manager.start();
+        say("call Rishu");
+        manager.cancel();
+        runWorker();
+        assertNull(cb.prompt);
+        manager.start();
+        say("call Rishu");
+        runWorker();
+        manager.confirm();
+        manager.cancel();
+        runWorker();
+        assertTrue(actions.isEmpty());
+        manager.start();
+        say("call Rishu");
+        runWorker();
+        manager.confirm();
+        directory(100); // replaced immutable snapshot, same labels
+        runWorker();
+        assertEquals(1, cb.failures);
+        assertTrue(actions.isEmpty());
+        manager.start();
+        say("call Rishu");
+        runWorker();
+        manager.confirm();
+        elapsed += config.getConfirmationTimeoutMs();
+        runWorker();
+        assertEquals(2, cb.failures);
+        assertTrue(actions.isEmpty());
+    }
+
+    private void advance(long millis) {
+        elapsed += millis;
+        shadowOf(Looper.getMainLooper()).idleFor(millis, TimeUnit.MILLISECONDS);
+    }
+
     static class TestCallback implements VoiceInteractionManager.InteractionCallback {
         boolean onListeningCalled;
         boolean cancelled;
@@ -241,14 +642,29 @@ public class VoiceInteractionManagerTest {
         String clarification;
         String success;
         String failure;
+        Recovery recovery;
+        String tapReason;
+        int replyStarts;
+        int transcriptions;
+        int clarifications;
+        int cancellations;
+        int failures;
+
+        @Override public void onReplyListening() { replyStarts++; }
+        @Override public void onTranscribing() { transcriptions++; }
+        @Override public void onTapRequired(String reason) { tapReason = reason; }
+        @Override public void onRecovery(String reason, Recovery recovery) {
+            this.recovery = recovery;
+            onFailure(reason);
+        }
 
         @Override public void onListening() { onListeningCalled = true; }
         @Override public void onUnderstanding(String raw) {}
-        @Override public void onIdentifyingContact(String contactName) { clarification = contactName; }
+        @Override public void onIdentifyingContact(String contactName) { clarifications++; clarification = contactName; }
         @Override public void onConfirmation(String prompt) { this.prompt = prompt; }
         @Override public void onPerformingAction() {}
         @Override public void onSuccess(String result) { success = result; }
-        @Override public void onFailure(String error) { failure = error; }
-        @Override public void onCancelled() { cancelled = true; }
+        @Override public void onFailure(String error) { failures++; failure = error; }
+        @Override public void onCancelled() { cancellations++; cancelled = true; }
     }
 }

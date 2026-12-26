@@ -1,0 +1,12 @@
+<resources>
+    <string name="safety_voice">Open WhatsApp? Choose %1$s there and tap the voice call button yourself.</string>
+    <string name="safety_video">Open WhatsApp? Choose %1$s there and tap the video call button yourself.</string>
+    <string name="safety_chat">Open WhatsApp? Check the name and open the chat with %1$s yourself.</string>
+    <string name="safety_find">Open WhatsApp so you can search for %1$s?</string>
+    <string name="safety_handoff">WhatsApp launch requested. Check the person’s details before continuing there.</string>
+    <string name="safety_chats">In WhatsApp, tap New chat and check the person’s details before continuing.</string>
+    <string name="safety_unsupported">Unrecognized WhatsApp screen. Check the person’s details before continuing yourself.</string>
+    <string name="safety_locked">Unlock the phone and try again.</string>
+    <string name="safety_which_action">What would you like to do? Say voice call, video call, or open chat.</string>
+    <string name="safety_one_person">Please repeat the action with just one person’s full name.</string>
+</resources>

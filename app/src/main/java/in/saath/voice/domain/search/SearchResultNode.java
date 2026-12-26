@@ -8,6 +8,8 @@ public interface SearchResultNode {
     CharSequence getPackageName();
     boolean isClickable();
     boolean isFocused();
+    /** A display name, resource ID, position or clickable parent is not identity evidence. */
+    default boolean isVerifiedIndividual() { return false; }
     int getChildCount();
     SearchResultNode getChild(int index);
     List<SearchResultNode> findAccessibilityNodeInfosByText(String text);

@@ -8,7 +8,7 @@ public class WhatsAppSearchResultClassifierTest {
     @Test
     public void classify_uniqueContact_returnsReliableMatch() {
         List<SearchResultNode> nodes = List.of(
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false)
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity()
         );
         WhatsAppSearchResultClassifier classifier = new WhatsAppSearchResultClassifier();
         SearchResultClassification result = classifier.classify(nodes);
@@ -21,8 +21,8 @@ public class WhatsAppSearchResultClassifierTest {
     @Test
     public void classify_duplicateContacts_returnsDuplicateType() {
         List<SearchResultNode> nodes = List.of(
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false),
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false)
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity(),
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity()
         );
         WhatsAppSearchResultClassifier classifier = new WhatsAppSearchResultClassifier();
         SearchResultClassification result = classifier.classify(nodes);
@@ -86,7 +86,7 @@ public class WhatsAppSearchResultClassifierTest {
     @Test
     public void classify_mixedResults_returnsUnsupportedType() {
         List<SearchResultNode> nodes = List.of(
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false),
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity(),
             new SyntheticNode("android.widget.TextView", "Family Group", "", "", "com.whatsapp", true, false)
         );
         WhatsAppSearchResultClassifier classifier = new WhatsAppSearchResultClassifier();
@@ -94,5 +94,19 @@ public class WhatsAppSearchResultClassifierTest {
         assertEquals(SearchResultType.UNSUPPORTED, result.getOverallType());
         assertFalse(result.hasReliableContactMatch());
         assertEquals("Mixed or unclear results; manual review needed.", result.getStatusMessage());
+    }
+
+    @Test
+    public void recognizedLabelsAndUnknownShapesDoNotProveIndividualIdentity() {
+        var classifier = new WhatsAppSearchResultClassifier();
+        for (var node : List.of(
+            new SyntheticNode("android.widget.TextView", "Maya", "", "com.whatsapp:id/contactpicker_row_name",
+                "com.whatsapp", true, false),
+            new SyntheticNode("unknown.Class", "Maya", "", "", "com.whatsapp", false, false))) {
+            var result = classifier.classify(List.of(node));
+            assertEquals(SearchResultType.UNSUPPORTED, result.getOverallType());
+            assertFalse(result.hasReliableContactMatch());
+            assertFalse(result.getResults().get(0).isReliable());
+        }
     }
 }

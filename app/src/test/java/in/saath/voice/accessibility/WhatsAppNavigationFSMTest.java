@@ -35,7 +35,7 @@ public class WhatsAppNavigationFSMTest {
 
     private String feedback(WhatsAppNavigationFSM fsm) {
         Context context = ApplicationProvider.getApplicationContext();
-        return context.getString(fsm.getResult().getMessage());
+        return context.getString(in.saath.voice.adapter.NavigationMessagesKt.getMessage(fsm.getResult()));
     }
 
     @Test
@@ -48,7 +48,7 @@ public class WhatsAppNavigationFSMTest {
         fsm.onWhatsAppLoaded();
         fsm.onSearchControlFound();
         List<SearchResultNode> results = List.of(
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false)
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity()
         );
         fsm.onSearchResultsReceived(results);
         fsm.onChatOpened();
@@ -69,7 +69,7 @@ public class WhatsAppNavigationFSMTest {
         fsm.onWhatsAppLoaded();
         fsm.onSearchControlFound();
         List<SearchResultNode> results = List.of(
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false)
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity()
         );
         fsm.onSearchResultsReceived(results);
         assertEquals(WhatsAppNavigationFSM.NavigationState.MANUAL_SELECTION, fsm.getState());
@@ -84,8 +84,8 @@ public class WhatsAppNavigationFSMTest {
         fsm.onWhatsAppLoaded();
         fsm.onSearchControlFound();
         List<SearchResultNode> results = List.of(
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false),
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false)
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity(),
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity()
         );
         fsm.onSearchResultsReceived(results);
         assertEquals(WhatsAppNavigationFSM.NavigationState.MANUAL_SELECTION, fsm.getState());
@@ -146,7 +146,7 @@ public class WhatsAppNavigationFSMTest {
         fsm.onWhatsAppLoaded();
         fsm.onSearchControlFound();
         fsm.onSearchResultsReceived(List.of(
-            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false)
+            new SyntheticNode("android.widget.TextView", "Rishu", "", "", "com.whatsapp", true, false).verifiedIdentity()
         ));
         assertTrue(navigator.videoCalls.isEmpty());
         return fsm;
@@ -199,5 +199,48 @@ public class WhatsAppNavigationFSMTest {
         assertTrue(navigator.openedChats.isEmpty());
         assertTrue(navigator.videoCalls.isEmpty());
         assertEquals(List.of(NavigationResult.AMBIGUOUS), finished);
+    }
+
+    @Test
+    public void unverifiedSameNameAndEmptySearchStopBeforeOpeningAChat() {
+        FakeNavigator navigator = new FakeNavigator();
+        for (boolean empty : List.of(false, true)) {
+            WhatsAppNavigationFSM fsm = request(navigator, new Contact("Maya"), CommandType.CALL);
+            fsm.start();
+            fsm.onWhatsAppLoaded();
+            fsm.onSearchControlFound();
+            fsm.onSearchResultsReceived(empty ? List.of() : List.of(new SyntheticNode(
+                "android.widget.TextView", "Maya", "", "com.whatsapp:id/contactpicker_row_name",
+                "com.whatsapp", true, false)));
+            fsm.onChatOpened();
+        }
+        assertEquals(List.of(NavigationResult.AMBIGUOUS, NavigationResult.NO_MATCH), finished);
+        assertTrue(navigator.openedChats.isEmpty());
+        assertTrue(navigator.videoCalls.isEmpty());
+    }
+
+    @Test
+    public void expiredVerifiedDriverCannotTypeOrDialEvenBeforeHandlerWakes() {
+        long[] time = {0};
+        FakeNavigator navigator = new FakeNavigator();
+        for (boolean expireBeforeTyping : List.of(true, false)) {
+            WhatsAppNavigationFSM fsm = new WhatsAppNavigationFSM(navigator, "Maya", CommandType.CALL,
+                new Handler(Looper.getMainLooper()), 500, () -> time[0], outcome -> {
+                    finished.add(outcome);
+                    return Unit.INSTANCE;
+                });
+            fsm.start();
+            fsm.onWhatsAppLoaded();
+            if (expireBeforeTyping) time[0] += 501;
+            fsm.onSearchControlFound();
+            fsm.onSearchResultsReceived(List.of(new SyntheticNode(
+                "android.widget.TextView", "Maya", "", "", "com.whatsapp", true, false).verifiedIdentity()));
+            time[0] += 501;
+            fsm.onChatOpened();
+        }
+        assertEquals(List.of(NavigationResult.TIMEOUT, NavigationResult.TIMEOUT), finished);
+        assertEquals(List.of("Maya"), navigator.searchedTexts);
+        assertEquals(1, navigator.openedChats.size());
+        assertTrue(navigator.videoCalls.isEmpty());
     }
 }

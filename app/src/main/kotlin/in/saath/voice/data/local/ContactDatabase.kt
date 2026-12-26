@@ -40,6 +40,12 @@ interface ContactDao {
     @Query("SELECT * FROM contacts ORDER BY rowid")
     suspend fun all(): List<ContactRow>
 
+    @Query("SELECT id FROM contacts")
+    suspend fun existingIds(): List<String>
+
+    @Query("SELECT * FROM contacts WHERE id = :id")
+    suspend fun find(id: String): ContactRow?
+
     @Upsert
     suspend fun save(row: ContactRow)
 
@@ -57,6 +63,12 @@ interface ContactDao {
 
     @Insert
     suspend fun markImported(marker: CompletedImport)
+
+    @Query("SELECT source FROM completed_imports WHERE source LIKE 'repair:%'")
+    suspend fun pendingRepairs(): List<String>
+
+    @Query("DELETE FROM completed_imports WHERE source = :key")
+    suspend fun finishRepair(key: String): Int
 }
 
 @Database(entities = [ContactRow::class, CompletedImport::class], version = 1)

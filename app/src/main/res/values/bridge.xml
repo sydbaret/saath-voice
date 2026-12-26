@@ -1,0 +1,14 @@
+<resources>
+    <string name="bridge_steps">Choose Saath-bridge.txt from Downloads, then enter the code on your computer. Never enter your API key here.</string>
+    <string name="bridge_choose">Choose bridge certificate</string>
+    <string name="bridge_change">Change bridge certificate</string>
+    <string name="bridge_code">8-digit pairing code</string>
+    <string name="bridge_code_error">Code expired or incorrect. Press Enter on the computer for a new code.</string>
+    <string name="bridge_certificate_error">Choose the latest Saath-bridge.txt from your trusted computer.</string>
+    <string name="bridge_missing">Set up the Sarvam key on the computer and restart the bridge.</string>
+    <string name="bridge_old">Start the updated Saath bridge on your computer.</string>
+    <string name="bridge_expired">Session ended. Android speech is active. Reconnect with a new code.</string>
+    <string name="accessibility_optional">Optional. Saath can check which WhatsApp screen opened. You choose the person and place the call yourself.</string>
+    <string name="accessibility_disclosure">After you confirm, Saath can read visible WhatsApp controls and labels, which may include names, to check which screen opened. This screen data stays on the phone. Saath will not type, choose a recipient or place a call. You can continue without this permission and turn it off in Android settings.</string>
+    <string name="accessibility_continue">I agree, open settings</string>
+</resources>

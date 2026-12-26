@@ -1,7 +1,6 @@
 package in.saath.voice.domain.command;
 import in.saath.voice.domain.Contact;
 import in.saath.voice.domain.ContactRepository;
-import in.saath.voice.speech.SpeechResultListener;
 import in.saath.voice.config.SpeechConfiguration;
 import org.junit.Before;
 import org.junit.Test;
@@ -66,28 +65,23 @@ public class CommandParserTest {
         assertTrue(cmd.isNegated());
     }
     @Test
-    public void handleVoiceInput_empty_returnsError() {
-        SpeechResultListener listener = new SpeechResultListener() {
-            @Override public void onResult(String result) {
-                fail("Should error");
-            }
-            @Override public void onError(String error) {
-                assertTrue(error.contains("Unknown command"));
-            }
-        };
-        parser.handleVoiceInput("", listener);
+    public void emptyReportsUnknownCommandAndCannotExecute() {
+        InterpretedCommand command = parser.parse("");
+        assertEquals(CommandType.UNKNOWN, command.getAction());
+        ResolutionResult result = parser.resolve(command);
+        assertEquals(Resolution.UNKNOWN_COMMAND, result.getOutcome());
+        assertTrue(result.needsClarification());
+        assertTrue(result.getMatches().isEmpty());
     }
     @Test
-    public void handleVoiceInput_unknownAction_returnsError() {
-        SpeechResultListener listener = new SpeechResultListener() {
-            @Override public void onResult(String result) {
-                fail("Should error");
-            }
-            @Override public void onError(String error) {
-                assertTrue(error.contains("Unknown command"));
-            }
-        };
-        parser.handleVoiceInput("unknown thing", listener);
+    public void unknownActionReportsUnknownCommandEvenWhenANameMatches() {
+        when(contactRepo.loadAll()).thenReturn(List.of(new Contact("unknown thing")));
+        InterpretedCommand command = parser.parse("unknown thing");
+        assertEquals(CommandType.UNKNOWN, command.getAction());
+        ResolutionResult result = parser.resolve(command);
+        assertEquals(Resolution.UNKNOWN_COMMAND, result.getOutcome());
+        assertTrue(result.needsClarification());
+        assertTrue(result.getMatches().isEmpty());
     }
     @Test
     public void resolve_uniqueMatch_returnsSingleContact() {
@@ -153,16 +147,13 @@ public class CommandParserTest {
         assertTrue(res.needsUserSelection());
     }
     @Test
-    public void handleVoiceInput_cancel_returnsCancelled() {
-        SpeechResultListener listener = new SpeechResultListener() {
-            @Override public void onResult(String result) {
-                assertEquals("Cancelled.", result);
-            }
-            @Override public void onError(String error) {
-                fail("Should not error");
-            }
-        };
-        parser.handleVoiceInput("cancel", listener);
+    public void cancellationHasADistinctOutcomeAndDoesNotOfferAnotherAction() {
+        ResolutionResult result = parser.resolve("cancel");
+        assertEquals(Resolution.CANCELLED, result.getOutcome());
+        assertTrue(result.getMatches().isEmpty());
+        assertFalse(result.needsClarification());
+        assertFalse(result.needsTeach());
+        assertFalse(result.needsUserSelection());
     }
     @Test
     public void parse_multilingualSamplesDoNotDependOnPreviousRequest() {

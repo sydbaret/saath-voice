@@ -10,8 +10,9 @@ import in.saath.voice.ui.MainActivity;
 public class QuickSettingsTileService extends TileService {
     @Override
     public void onClick() {
+        if (isLocked()) return;
         Intent intent = new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 .putExtra(MainActivity.EXTRA_START_VOICE, true);
         TileServiceCompat.startActivityAndCollapse(this,
                 new PendingIntentActivityWrapper(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT, false));

@@ -4,8 +4,8 @@ import android.content.Context
 import `in`.saath.voice.backend.BackendClient
 import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.config.SpeechConfiguration
-import `in`.saath.voice.future.BulbulServiceImpl
 import `in`.saath.voice.language.LanguageManager
+import java.util.function.BooleanSupplier
 
 /** Read current settings at each request, including after returning from Settings. */
 object SpeechProviderManager {
@@ -31,8 +31,10 @@ object SpeechProviderManager {
 
         override fun startListening(listener: SpeechResultListener) {
             stop()
+            val state = backend.state.value
             val selected = selectRecognitionProvider(
-                context, languages, config, backend.client, AudioRecorder(context, config), providerName
+                context, languages, config, backend.client, null, state.provider,
+                sessionGuard(backend, state.generation)
             )
             languageOverride?.let(selected::setLanguage)
             active = selected
@@ -52,12 +54,13 @@ object SpeechProviderManager {
         languages: LanguageManager,
         config: SpeechConfiguration,
         client: BackendClient,
-        recorder: AudioRecorder,
-        provider: String = config.recognitionProvider
+        recorder: AudioRecorder?,
+        provider: String = config.recognitionProvider,
+        sessionCurrent: BooleanSupplier = BooleanSupplier { true }
     ): SpeechRecognizer {
-        config.languageCode = languages.currentCode
+        syncLanguage(languages, config)
         return when (provider) {
-            "saaras" -> SaarasSpeechRecognizer(config, client, recorder)
+            "saaras" -> SaarasSpeechRecognizer(config, client, recorder ?: AudioRecorder(context, config), sessionCurrent)
             else -> AndroidSpeechRecognizer(context).apply { configure(config) }
         }
     }
@@ -71,13 +74,19 @@ object SpeechProviderManager {
         private var active: SpeechSynthesisProvider? = null
 
         override fun getProviderName() = if (backend.state.value.connected) "bulbul" else "android"
-        override fun isAvailable() = true
+        // Keep the prompt's session until playback finishes. A disconnect must not start a
+        // new answer on a different recognition service without the user's knowledge.
+        override fun isAvailable() = active?.isAvailable ?: true
 
         override fun synthesize(text: String, listener: SpeechResultListener) {
             stop()
-            config.languageCode = languages.currentCode
-            val selected = if (backend.state.value.connected) {
-                BulbulSpeechSynthesizer(context, BulbulServiceImpl(backend.client, config.languageCode))
+            syncLanguage(languages, config)
+            val state = backend.state.value
+            val selected = if (state.connected) {
+                val current = sessionGuard(backend, state.generation)
+                BulbulSpeechSynthesizer(
+                    context, BulbulServiceImpl(backend.client, config.languageCode, current), current
+                )
             } else {
                 AndroidSpeechSynthesizer(context, config.languageCode)
             }
@@ -89,5 +98,15 @@ object SpeechProviderManager {
             active?.stop()
             active = null
         }
+    }
+
+    private fun sessionGuard(backend: BackendConnectionManager, generation: Long) = BooleanSupplier {
+        val current = backend.state.value
+        current.connected && current.generation == generation
+    }
+
+    private fun syncLanguage(languages: LanguageManager, config: SpeechConfiguration) {
+        val code = languages.currentCode
+        if (config.languageCode != "$code-IN") config.languageCode = code
     }
 }

@@ -1,0 +1,17 @@
+<resources>
+    <string name="speech_input_rejected">Sarvam could not process this speech request. Try a different phrase or switch to Android voice input.</string>
+    <string name="speech_no_words">No speech was detected. Try again closer to the microphone.</string>
+    <string name="speech_reconnect">The speech session expired. Reconnect in Settings or use Android voice input.</string>
+    <string name="speech_credits">Sarvam credits are exhausted. Check the balance or disconnect in Settings to use Android voice input.</string>
+    <string name="speech_access">Sarvam denied access. Check the subscription or disconnect in Settings to use Android voice input.</string>
+    <string name="speech_local_limit">This computer has received too many requests. Wait a minute before trying again.</string>
+    <string name="speech_vendor_limit">Sarvam is limiting requests. Please try again later.</string>
+    <string name="speech_timeout">The speech service took too long. Please try again.</string>
+    <string name="speech_too_large">The recording or prompt is too long. Please use a shorter phrase.</string>
+    <string name="speech_bad_response">The speech service returned an unreadable response. Check the bridge version.</string>
+    <string name="speech_network">The speech service could not be reached. Check the connection before trying again.</string>
+    <string name="speech_playback">The spoken prompt could not be played. Check your audio settings.</string>
+    <string name="speech_disconnected">The speech connection ended. Check Settings before trying again.</string>
+    <string name="speech_busy">The microphone is busy. Close other recording apps and try again.</string>
+    <string name="speech_uncertain">The answers were unclear. Please repeat your answer or use the buttons.</string>
+</resources>

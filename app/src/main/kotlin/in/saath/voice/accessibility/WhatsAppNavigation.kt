@@ -1,35 +1,28 @@
 package `in`.saath.voice.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import `in`.saath.voice.config.SpeechConfiguration
 import `in`.saath.voice.domain.command.CommandType
 import `in`.saath.voice.domain.interaction.ContactNavigation
+import `in`.saath.voice.domain.interaction.ElapsedClock
 import `in`.saath.voice.domain.interaction.NavigationResult
 
-/** Connects the current OS-bound service to one confirmed, time-limited request. */
+/** One explicit launch. The optional service can add guidance but cannot interact with a recipient. */
 @MainThread
-class WhatsAppNavigation(private val config: SpeechConfiguration) : ContactNavigation {
+class WhatsAppNavigation @JvmOverloads constructor(
+    private val config: SpeechConfiguration,
+    private val context: Context? = null,
+    private val clock: ElapsedClock = ElapsedClock(SystemClock::elapsedRealtime)
+) : ContactNavigation {
     private val main = Handler(Looper.getMainLooper())
     private var service: AccessibilityService? = null
     private var active: WhatsAppNavigationFSM? = null
     private var checkScreen: Runnable? = null
-    private val checkForeground = object : Runnable {
-        override fun run() {
-            val request = active ?: return
-            // Other packages do not send us events. While navigating, observe only the
-            // foreground package so leaving WhatsApp cannot resume a pending action later.
-            val foreground = try {
-                service?.rootInActiveWindow?.packageName?.toString()
-            } catch (_: RuntimeException) {
-                null
-            }
-            if (foreground != WhatsAppNavigationFSM.PACKAGE_NAME) request.screenChanged()
-            else main.postDelayed(this, 500L)
-        }
-    }
 
     fun attach(service: AccessibilityService) {
         if (this.service !== service) active?.cancel()
@@ -48,43 +41,49 @@ class WhatsAppNavigation(private val config: SpeechConfiguration) : ContactNavig
 
     override fun navigate(action: CommandType, exactName: String, onResult: (NavigationResult) -> Unit): Runnable {
         val connected = service
-        if (connected == null || active != null) {
-            onResult(if (connected == null) NavigationResult.SERVICE_DISABLED else NavigationResult.UNAVAILABLE)
+        val launcher = context ?: connected
+        if (launcher == null || active != null) {
+            onResult(if (launcher == null) NavigationResult.SERVICE_DISABLED else NavigationResult.UNAVAILABLE)
             return Runnable {}
         }
 
-        val navigator = WhatsAppNavigator(connected)
-        val request = WhatsAppNavigationFSM(navigator, exactName, action, main, config.whatsAppTimeoutMs.toLong()) {
+        lateinit var request: WhatsAppNavigationFSM
+        val navigator = WhatsAppNavigator(launcher, connected) { active === request && request.isLive() }
+        request = WhatsAppNavigationFSM(navigator, exactName, action, main, config.whatsAppTimeoutMs.toLong(), clock) {
             active = null
             checkScreen?.let(main::removeCallbacks)
-            main.removeCallbacks(checkForeground)
             checkScreen = null
             onResult(it)
         }
         active = request
-        checkScreen = Runnable {
-            if (active === request) {
-                try {
-                    navigator.inspectScreen(request)
-                    if (active === request && navigator.observedWhatsApp && !main.hasCallbacks(checkForeground)) {
-                        main.postDelayed(checkForeground, 500L)
+        request.start()
+        if (active === request) {
+            if (connected == null) request.observe(NavigationResult.HANDOFF)
+            else {
+                checkScreen = Runnable {
+                    if (active === request) {
+                        try {
+                            navigator.inspectScreen(request)
+                            if (active === request) onScreenChanged(connected)
+                        } catch (_: RuntimeException) {
+                            request.screenChanged()
+                        }
                     }
-                } catch (_: RuntimeException) {
-                    // An accessibility node or the service connection became invalid mid-action.
-                    request.screenChanged()
                 }
+                onScreenChanged(connected)
             }
         }
-        request.start()
-        onScreenChanged(connected)
         return Runnable { request.cancel() }
     }
 
     fun onScreenChanged(service: AccessibilityService) {
         if (this.service !== service) return
         val check = checkScreen ?: return
-        // Let the query and its result rows settle. Always inspect the current window, not the event source.
-        main.removeCallbacks(check)
-        main.postDelayed(check, 300L)
+        // Never postpone an existing sample. A continuous stream of events cannot starve inspection.
+        if (!main.hasCallbacks(check)) main.postDelayed(check, SAMPLE_MS)
+    }
+
+    private companion object {
+        const val SAMPLE_MS = 250L
     }
 }

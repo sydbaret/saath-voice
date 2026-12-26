@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import in.saath.voice.config.SpeechConfiguration;
+import in.saath.voice.domain.interaction.RecognitionPolicy;
 import java.util.ArrayList;
 
 public class AndroidSpeechRecognizer implements SpeechRecognizer {
@@ -36,51 +37,71 @@ public class AndroidSpeechRecognizer implements SpeechRecognizer {
     public void startListening(SpeechResultListener listener) {
         stop();
         if (!isAvailable()) {
-            listener.onError("No speech recognition service is installed.");
+            listener.onFailure(SpeechFailure.UNAVAILABLE);
             return;
         }
         android.speech.SpeechRecognizer recognizer;
         try {
             recognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(context);
         } catch (RuntimeException failure) {
-            listener.onError("Speech recognition is unavailable.");
+            listener.onFailure(SpeechFailure.UNAVAILABLE);
             return;
         }
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
         lastRecognizer = recognizer;
-        recognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle params) {}
-            @Override public void onBeginningOfSpeech() {}
-            @Override public void onRmsChanged(float rmsDb) {}
-            @Override public void onBufferReceived(byte[] buffer) {}
-            @Override public void onEndOfSpeech() {}
-            @Override public void onError(int error) {
-                if (lastRecognizer != recognizer) return;
-                lastRecognizer = null;
-                recognizer.destroy();
-                listener.onError("Speech error: " + error);
-            }
-            @Override public void onResults(Bundle results) {
-                if (lastRecognizer != recognizer) return;
-                lastRecognizer = null;
-                recognizer.destroy();
-                ArrayList<String> matches = results.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
-                if (matches != null && !matches.isEmpty() && matches.get(0) != null && !matches.get(0).trim().isEmpty()) {
-                    listener.onResult(matches.get(0));
-                } else {
-                    listener.onError("No results");
-                }
-            }
-            @Override public void onPartialResults(Bundle partialResults) {}
-            @Override public void onEvent(int eventType, Bundle params) {}
-        });
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
         try {
+            recognizer.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle params) {
+                    if (lastRecognizer == recognizer) listener.onReadyForSpeech();
+                }
+                @Override public void onBeginningOfSpeech() {
+                    if (lastRecognizer == recognizer) listener.onSpeechStarted();
+                }
+                @Override public void onRmsChanged(float rmsDb) {}
+                @Override public void onBufferReceived(byte[] buffer) {}
+                @Override public void onEndOfSpeech() {
+                    if (lastRecognizer == recognizer) listener.onTranscribing();
+                }
+                @Override public void onError(int error) {
+                    if (lastRecognizer != recognizer) return;
+                    lastRecognizer = null;
+                    dispose(recognizer);
+                    listener.onFailure(switch (error) {
+                        case android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> SpeechFailure.PERMISSION;
+                        case android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+                             android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> SpeechFailure.NO_SPEECH;
+                        case android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> SpeechFailure.TIMEOUT;
+                        case android.speech.SpeechRecognizer.ERROR_NETWORK -> SpeechFailure.NETWORK;
+                        case android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> SpeechFailure.BUSY;
+                        default -> SpeechFailure.UNAVAILABLE;
+                    });
+                }
+                @Override public void onResults(Bundle results) {
+                    if (lastRecognizer != recognizer) return;
+                    lastRecognizer = null;
+                    dispose(recognizer);
+                    ArrayList<String> matches = results == null ? null : results.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (matches != null && !matches.isEmpty() && matches.get(0) != null && !matches.get(0).trim().isEmpty()) {
+                        float[] scores = results.getFloatArray(android.speech.SpeechRecognizer.CONFIDENCE_SCORES);
+                        if (RecognitionPolicy.uncertain(matches, scores)) listener.onFailure(SpeechFailure.UNCERTAIN);
+                        else listener.onResult(matches.get(0));
+                    } else {
+                        listener.onFailure(SpeechFailure.NO_SPEECH);
+                    }
+                }
+                @Override public void onPartialResults(Bundle partialResults) {}
+                @Override public void onEvent(int eventType, Bundle params) {}
+            });
             recognizer.startListening(intent);
+        } catch (SecurityException failure) {
+            stop();
+            listener.onFailure(SpeechFailure.PERMISSION);
         } catch (RuntimeException failure) {
             stop();
-            listener.onError("Speech recognition is unavailable.");
+            listener.onFailure(SpeechFailure.UNAVAILABLE);
         }
     }
     @Override
@@ -88,8 +109,12 @@ public class AndroidSpeechRecognizer implements SpeechRecognizer {
         if (lastRecognizer != null) {
             android.speech.SpeechRecognizer old = lastRecognizer;
             lastRecognizer = null;
-            old.cancel();
-            old.destroy();
+            try { old.cancel(); } catch (RuntimeException ignored) { /* Service disconnected. */ }
+            dispose(old);
         }
+    }
+
+    private static void dispose(android.speech.SpeechRecognizer recognizer) {
+        try { recognizer.destroy(); } catch (RuntimeException ignored) { /* No active callback remains. */ }
     }
 }

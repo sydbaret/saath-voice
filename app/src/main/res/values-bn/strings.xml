@@ -24,7 +24,7 @@
     <string name="err_exact_name_required">WhatsApp-এ যে নাম দেখায় তা লিখুন।</string>
     <string name="btn_cancel">বাতিল</string>
     <string name="btn_yes">হ্যাঁ</string>
-    <string name="accessibility_service_description">আপনার সম্মতি পেলে Saath পরিচিত খুঁজতে WhatsApp-এর খোলা স্ক্রিন দেখে।</string>
+    <string name="accessibility_service_description">ঐচ্ছিক। WhatsApp-এর কোন পর্দা খুলেছে Saath তা দেখতে পারে। ব্যক্তি বেছে নিয়ে আপনি নিজেই কল করবেন।</string>
     <string name="widget_description">হোম স্ক্রিন থেকে এক ট্যাপে বলুন</string>
     <string name="widget_label">বলুন</string>
     <string name="widget_permission_missing">কথা বলতে মাইক্রোফোন ব্যবহারের অনুমতি দিন।</string>
@@ -45,6 +45,5 @@
     <string name="str_confirmation_retry">অনুগ্রহ করে হ্যাঁ বা না বলুন।</string>
     <string name="str_microphone_required">মাইক্রোফোনের অনুমতি প্রয়োজন।</string>
     <string name="str_navigation_cancelled">খোঁজা বাতিল করা হয়েছে।</string>
-    <string name="str_confirmation_open_chat">আমি কি %s-এর চ্যাট খুলব?</string>
     <string name="str_confirmation_find">আমি কি WhatsApp-এ %s-কে খুঁজব?</string>
 </resources>

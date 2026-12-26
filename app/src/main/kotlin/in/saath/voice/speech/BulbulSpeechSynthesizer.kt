@@ -1,52 +1,65 @@
 package `in`.saath.voice.speech
 
 import android.content.Context
-import `in`.saath.voice.future.BulbulService
 import java.io.File
-import kotlinx.coroutines.CancellationException
+import java.util.function.BooleanSupplier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 
-class BulbulSpeechSynthesizer(context: Context, private val service: BulbulService) : SpeechSynthesisProvider {
+class BulbulSpeechSynthesizer @JvmOverloads constructor(
+    context: Context,
+    private val service: BulbulService,
+    private val sessionCurrent: BooleanSupplier = BooleanSupplier { true }
+) : SpeechSynthesisProvider {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
     override fun getProviderName() = "bulbul"
-    override fun isAvailable() = true
+    override fun isAvailable() = sessionCurrent.asBoolean
 
+    @Synchronized
     override fun synthesize(text: String, listener: SpeechResultListener) {
         stop()
         job = scope.launch {
             var pending: File? = null
             try {
-                val audio = runInterruptible { service.synthesize(text) }
-                if (audio == null || audio.isEmpty()) {
-                    listener.onError("Empty audio generated")
+                val file = try {
+                    if (!isAvailable()) throw SpeechException(SpeechFailure.DISCONNECTED)
+                    val audio = runInterruptible { service.synthesize(text) }
+                    ensureActive()
+                    if (audio == null || audio.size <= 44) throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+                    SpeechAudio.create(app, "saath_bulbul_").also {
+                        pending = it
+                        it.writeBytes(audio)
+                    }
+                } catch (error: Exception) {
+                    // A cancelled dependency can throw CancellationException even while our owner is live.
+                    synchronized(this@BulbulSpeechSynthesizer) {
+                        if (isActive) listener.onFailure(SpeechFailure.from(error))
+                    }
                     return@launch
                 }
-                val file = File.createTempFile("saath_bulbul_", ".wav", app.cacheDir)
-                pending = file
-                file.writeBytes(audio)
-                ensureActive()
-                listener.onResult(file.absolutePath)
-                pending = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                ensureActive()
-                listener.onError("Synthesis failed")
+                synchronized(this@BulbulSpeechSynthesizer) {
+                    if (!isActive) return@launch
+                    if (isAvailable()) {
+                        listener.onResult(file.absolutePath)
+                        pending = null
+                    } else listener.onFailure(SpeechFailure.DISCONNECTED)
+                }
             } finally {
-                pending?.delete()
+                pending?.let(SpeechAudio::discard)
             }
         }
     }
 
+    @Synchronized
     override fun stop() {
         job?.cancel()
         job = null

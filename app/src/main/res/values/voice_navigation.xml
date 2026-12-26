@@ -10,8 +10,6 @@
     <string name="voice_no_response">I did not hear a clear answer. Please try again.</string>
     <string name="voice_which_contact">Which contact?</string>
     <string name="voice_repeat_request">Please repeat what you want to do and say the name.</string>
-    <string name="voice_confirm_call">Make a WhatsApp voice call to %s?</string>
-    <string name="voice_confirm_video">Make a WhatsApp video call to %s?</string>
     <string name="voice_multiple_contacts">More than one person matches. Try their full name.</string>
     <string name="voice_contact_missing">No saved contact matches. Check the name or add a contact.</string>
     <string name="voice_engine_missing">No speech recognition service is available. Enable Android voice input or connect the speech server in Settings.</string>

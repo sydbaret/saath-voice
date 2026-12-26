@@ -1,0 +1,57 @@
+package `in`.saath.voice.domain.interaction
+
+enum class Recovery { RETRY, ADD_CONTACT, CHOOSE_CONTACT }
+
+fun interface ElapsedClock {
+    fun nowMs(): Long
+}
+
+/** Handler delivery is a wake-up hint. Authorization always checks elapsed time, including sleep. */
+internal class VoiceTurn(private val clock: ElapsedClock) {
+    private var expiresAt = 0L
+    private var phaseEndsAt = 0L
+    private enum class Approval { NONE, READING, AUDIBLE, TAP_ONLY }
+    private var approval = Approval.NONE
+
+    fun start() {
+        expiresAt = clock.nowMs() + MAX_SESSION_MS
+        phaseEndsAt = expiresAt
+        approval = Approval.NONE
+    }
+
+    fun beginPrompt(confirming: Boolean) {
+        approval = if (confirming) Approval.READING else Approval.NONE
+    }
+
+    fun playbackCompleted() {
+        if (isLive() && approval == Approval.READING) approval = Approval.AUDIBLE
+    }
+
+    fun tapOnly() {
+        if (approval != Approval.NONE) approval = Approval.TAP_ONLY
+    }
+
+    fun allowApproval(spoken: Boolean): Boolean =
+        isLive() && approval != Approval.NONE && (!spoken || approval == Approval.AUDIBLE)
+
+    fun cancel() {
+        approval = Approval.NONE
+        expiresAt = 0
+        phaseEndsAt = 0
+    }
+
+    fun enterPhase(durationMs: Long): Long {
+        val now = clock.nowMs()
+        if (now >= phaseEndsAt) return 0
+        phaseEndsAt = minOf(expiresAt, now + durationMs.coerceAtLeast(1))
+        return (phaseEndsAt - now).coerceAtLeast(0)
+    }
+
+    fun remainingMs() = (phaseEndsAt - clock.nowMs()).coerceAtLeast(0)
+    fun isLive() = remainingMs() > 0
+
+    companion object {
+        // Repeated clarification/confirmation cannot prolong one request indefinitely.
+        const val MAX_SESSION_MS = 120_000L
+    }
+}

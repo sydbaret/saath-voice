@@ -1,5 +1,4 @@
 <resources>
-    <string name="accessibility_explanation">WhatsApp-এ পরিচিত খুঁজতে অ্যাক্সেসিবিলিটি সেটিংসে Saath চালু করুন। আপনার সম্মতি পেলে Saath WhatsApp-এর খোলা স্ক্রিন পড়ে সেখানে কাজ করে।</string>
     <string name="accessibility_heading">WhatsApp ব্যবহারের অনুমতি</string>
     <string name="accessibility_open">অ্যাক্সেসিবিলিটি সেটিংস খুলুন</string>
     <string name="choose_language">আপনার ভাষা বেছে নিন</string>
@@ -8,14 +7,14 @@
     <string name="connection_failed">সংযোগ করা যায়নি। USB কেবল ও Saath ব্রিজ পরীক্ষা করুন।</string>
     <string name="contact_help">WhatsApp-এ যেভাবে নামটি দেখায় ঠিক সেভাবে লিখুন। বাকি তথ্য ঐচ্ছিক।</string>
     <string name="delete_failed">মুছতে পারিনি। আবার চেষ্টা করুন।</string>
-    <string name="home_example">বলে দেখুন “%s”</string>
+    <string name="home_example">সেভ করা নাম দিয়ে বলার উদাহরণ “%s”</string>
     <string name="home_question">কার সঙ্গে কথা বলবেন?</string>
     <string name="home_speak">কথা বলতে চাপুন</string>
     <string name="language_bn">বাংলা</string>
     <string name="language_hi">हिन्दी</string>
     <string name="load_failed">পরিচিতদের তালিকা খোলা যায়নি।</string>
     <string name="nickname_add">ডাকনাম যোগ করুন</string>
-    <string name="nickname_conflict">এই নামটি আগেই আছে। অন্য ডাকনাম দিন।</string>
+    <string name="nickname_conflict">এই নামে শুধু এই পরিচিতকে চেনা যাচ্ছে না। অন্য নাম বা সম্পর্ক দিয়ে দেখুন।</string>
     <string name="nickname_label">নতুন ডাকনাম</string>
     <string name="nickname_match">“%s” ডাকনামটি মিলেছে।</string>
     <string name="nickname_no_match">“%s” কোনও ডাকনামের সঙ্গে মেলেনি।</string>
@@ -34,4 +33,21 @@
     <string name="ui_close">বন্ধ করুন</string>
     <string name="ui_loading">প্রস্তুত হচ্ছি…</string>
     <string name="ui_retry">আবার চেষ্টা করুন</string>
+    <string name="contact_storage_notice">এই পরিচিতরা শুধু এই ফোনে থাকবেন। Saath সরালে বা এর ডেটা মুছলে তাঁদের তথ্য মুছে যাবে। Android ব্যাকআপ বা নতুন ফোনে ডেটা স্থানান্তরে এই তথ্য যাবে না।</string>
+    <string name="contact_changed">সেভ করা পরিচিতের তথ্য বদলেছে। আবার সম্পাদনার আগে নতুন তথ্য লোড করুন। লোড করলে এই খসড়া মুছে যাবে।</string>
+    <string name="unreadable_import">কিছু পুরনো তথ্য পড়া যায়নি। আসল তথ্য এই ফোনে রেখেই পরিচিতদের তালিকায় তা দেখতে পারবেন।</string>
+    <string name="recover_import">আসল তথ্য রেখে এগিয়ে যান</string>
+    <string name="review_import">কথা বলে ব্যবহারের আগে পুরনো তথ্য যাচাই করুন।</string>
+    <string name="review_record">রেকর্ড %d যাচাই করুন</string>
+    <string name="repair_instructions">নিচের আসল তথ্য যাচাই করুন। বাদ পড়া তথ্য লিখুন বা শুধরে দিন। সেভ করলে এই রেকর্ডের জায়গায় সংশোধিত পরিচিতের তথ্য থাকবে।</string>
+    <string name="edit_person">%s-এর তথ্য বদলান</string>
+    <string name="teach_person">%s-এর ডাকনাম</string>
+    <string name="delete_person">%s-কে মুছুন</string>
+    <string name="remove_named">%2$s-এর ডাকনাম %1$s সরান</string>
+    <string name="transcribing">মাইক্রোফোন বন্ধ। কথা বোঝার চেষ্টা চলছে…</string>
+    <string name="voice_ended">এখন আর শোনা হচ্ছে না।</string>
+    <string name="repeat_question">প্রশ্নটি আবার শুনুন</string>
+    <string name="open_whatsapp">WhatsApp খুলুন</string>
+    <string name="home_empty">আগে কাউকে যোগ করুন, তারপর তাঁর সংরক্ষিত নাম বলুন।</string>
+    <string name="replace_import_document">এই মূল ডেটায় একাধিক পরিচিত থাকতে পারেন। আমি বাকি তথ্য কপি করেছি এবং মূল ডেটার বদলে একটি সংশোধিত পরিচিতি রাখতে চাই।</string>
 </resources>

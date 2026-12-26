@@ -1,5 +1,4 @@
 <resources>
-    <string name="accessibility_explanation">To find someone in WhatsApp, enable Saath in accessibility settings. After you confirm, Saath reads and interacts with the visible WhatsApp screen.</string>
     <string name="accessibility_heading">WhatsApp access</string>
     <string name="accessibility_open">Open accessibility settings</string>
     <string name="choose_language">Choose your language</string>
@@ -8,14 +7,14 @@
     <string name="connection_failed">Could not connect. Check the USB connection and the Saath bridge.</string>
     <string name="contact_help">Enter the name exactly as it appears in WhatsApp. The other fields are optional.</string>
     <string name="delete_failed">Could not delete. Please try again.</string>
-    <string name="home_example">Try saying “%s”</string>
+    <string name="home_example">Example with a saved name “%s”</string>
     <string name="home_question">Who would you like to reach?</string>
     <string name="home_speak">Tap to speak</string>
     <string name="language_bn">বাংলা</string>
     <string name="language_hi">हिन्दी</string>
     <string name="load_failed">Could not load your contacts.</string>
     <string name="nickname_add">Add nickname</string>
-    <string name="nickname_conflict">That name is already in use. Try a different nickname.</string>
+    <string name="nickname_conflict">This name does not identify just this person. Try a different name or relationship.</string>
     <string name="nickname_label">New nickname</string>
     <string name="nickname_match">“%s” matches a nickname.</string>
     <string name="nickname_no_match">“%s” did not match a nickname.</string>
@@ -36,4 +35,21 @@
     <string name="ui_retry">Try again</string>
     <string name="home_command_hi" translatable="false">माया की चैट खोलो</string>
     <string name="home_command_bn" translatable="false">মায়াকে খুঁজে দাও</string>
+    <string name="contact_storage_notice">These contacts stay on this device. Uninstalling Saath or clearing its data removes them. Android backup and device transfer exclude them.</string>
+    <string name="contact_changed">The saved contact changed. Reload the latest version before editing again. Reloading discards this draft.</string>
+    <string name="unreadable_import">Some older data could not be read. You can keep the original on this device and review it in Contacts.</string>
+    <string name="recover_import">Keep original and continue</string>
+    <string name="review_import">Review older records before using them with voice commands.</string>
+    <string name="review_record">Review record %d</string>
+    <string name="repair_instructions">Review the original below. Correct or re-enter any missing details. Saving replaces this record with the corrected contact.</string>
+    <string name="edit_person">Edit %s</string>
+    <string name="teach_person">Nicknames for %s</string>
+    <string name="delete_person">Delete %s</string>
+    <string name="remove_named">Remove nickname %1$s from %2$s</string>
+    <string name="transcribing">Microphone off. Processing speech…</string>
+    <string name="voice_ended">Voice input has stopped.</string>
+    <string name="repeat_question">Repeat question</string>
+    <string name="open_whatsapp">Open WhatsApp</string>
+    <string name="home_empty">Add a person first, then say their saved name.</string>
+    <string name="replace_import_document">This original may contain several contacts. I have copied the other records and want to replace the original with one corrected contact.</string>
 </resources>

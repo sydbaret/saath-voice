@@ -5,5 +5,5 @@ import in.saath.voice.config.SpeechConfiguration;
 public interface SpeechRecognitionProvider {
     String getProviderName();
     boolean isAvailable();
-    void configure(in.saath.voice.config.SpeechConfiguration config);
+    void configure(SpeechConfiguration config);
 }

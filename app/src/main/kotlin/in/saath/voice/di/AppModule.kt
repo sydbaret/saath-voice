@@ -30,7 +30,7 @@ val appModule = module {
         RoomContactRepository(get(), androidContext().getSharedPreferences("contact_prefs", Context.MODE_PRIVATE))
     }
 
-    single { WhatsAppNavigation(get()) }
+    single { WhatsAppNavigation(get(), androidContext()) }
     single<ContactNavigation> { get<WhatsAppNavigation>() }
     factory { CommandParser(get(), get<SpeechConfiguration>()) }
     factory<SpeechRecognizer> { SpeechProviderManager.recognition(androidContext(), get(), get(), get()) }

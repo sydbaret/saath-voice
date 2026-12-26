@@ -31,7 +31,8 @@ val uiModule = module {
     viewModel { HomeViewModel(get(), get(), get(), get()) }
     viewModel { ContactsViewModel(get()) }
     viewModel {
-        ContactEditorViewModel(get<SavedStateHandle>()[TeachAnotherNameActivity.EXTRA_CONTACT_ID], get(), get())
+        val saved = get<SavedStateHandle>()
+        ContactEditorViewModel(saved[TeachAnotherNameActivity.EXTRA_CONTACT_ID], get(), get(), get(), saved)
     }
     viewModel { LanguageViewModel(get()) }
     viewModel { SettingsViewModel(get()) }

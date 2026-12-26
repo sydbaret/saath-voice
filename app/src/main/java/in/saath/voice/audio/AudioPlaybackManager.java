@@ -7,6 +7,7 @@ import android.media.AudioManager;
 import android.media.MediaPlayer;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import in.saath.voice.speech.SpeechAudio;
 import java.io.File;
 import java.io.IOException;
 
@@ -24,7 +25,7 @@ public class AudioPlaybackManager {
     }
 
     private final AudioManager audioManager;
-    private final File cache;
+    private final Context app;
     private MediaPlayer player;
     private AudioFocusRequest focus;
     private PlaybackState currentState = PlaybackState.IDLE;
@@ -32,8 +33,8 @@ public class AudioPlaybackManager {
     private File audio;
 
     public AudioPlaybackManager(@NonNull Context context) {
-        cache = context.getApplicationContext().getCacheDir();
-        audioManager = (AudioManager) context.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+        app = context.getApplicationContext();
+        audioManager = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
     }
 
     public void setListener(@Nullable PlaybackStateListener listener) {
@@ -46,11 +47,17 @@ public class AudioPlaybackManager {
     public void play(@NonNull String audioFilePath) {
         stop();
         File input = new File(audioFilePath);
-        if (!input.isFile() || !cache.equals(input.getParentFile())) {
+        if (!SpeechAudio.owns(app, input)) {
+            // A cache eviction may have removed a previously registered prompt.
+            SpeechAudio.delete(app, input);
             fail("Audio file not found");
             return;
         }
         audio = input;
+        if (input.length() <= 44) {
+            fail("Audio file is incomplete");
+            return;
+        }
         try {
             MediaPlayer next = new MediaPlayer();
             player = next;
@@ -107,16 +114,22 @@ public class AudioPlaybackManager {
 
     private void cleanup() {
         MediaPlayer old = player;
+        AudioFocusRequest oldFocus = focus;
+        File previous = audio;
         player = null;
-        if (old != null) old.release();
-        if (focus != null) {
-            audioManager.abandonAudioFocusRequest(focus);
-            focus = null;
+        focus = null;
+        audio = null;
+        try {
+            if (old != null) old.release();
+        } catch (RuntimeException unavailable) {
+            // A failed media service must not prevent focus and file cleanup.
         }
-        if (audio != null) {
-            audio.delete();
-            audio = null;
+        try {
+            if (oldFocus != null) audioManager.abandonAudioFocusRequest(oldFocus);
+        } catch (RuntimeException unavailable) {
+            // The audio service may already be gone.
         }
+        if (previous != null) SpeechAudio.discard(previous);
     }
 
     private void fail(String message) {

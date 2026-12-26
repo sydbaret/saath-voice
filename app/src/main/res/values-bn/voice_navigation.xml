@@ -10,8 +10,6 @@
     <string name="voice_no_response">উত্তর স্পষ্ট শুনতে পাইনি। আবার চেষ্টা করুন।</string>
     <string name="voice_which_contact">কার জন্য?</string>
     <string name="voice_repeat_request">নামসহ আবার বলুন কী করতে চান।</string>
-    <string name="voice_confirm_call">আমি কি WhatsApp-এ %s-কে ভয়েস কল করব?</string>
-    <string name="voice_confirm_video">আমি কি WhatsApp-এ %s-কে ভিডিও কল করব?</string>
     <string name="voice_multiple_contacts">এই নামে একাধিক পরিচিতি আছে। পুরো নাম বলুন।</string>
     <string name="voice_contact_missing">কাউকে পাওয়া যায়নি। নাম যাচাই করুন অথবা নতুন পরিচিতি যোগ করুন।</string>
     <string name="voice_engine_missing">কথা চেনার পরিষেবা পাওয়া যায়নি। Android ভয়েস ইনপুট চালু করুন অথবা সেটিংস থেকে স্পিচ সার্ভারের সঙ্গে সংযোগ করুন।</string>

@@ -27,13 +27,13 @@ internal class AndroidSpeechSynthesizer(
     override fun synthesize(text: String, listener: SpeechResultListener) {
         stop()
         val id = generation
-        fun finish(success: Boolean) {
+        fun finish(success: Boolean, failure: SpeechFailure = SpeechFailure.PLAYBACK) {
             if (id != generation) return
-            val file = output?.takeIf { success && it.length() > 0 }
+            val file = output?.takeIf { success && it.length() > 44 }
             if (file != null) output = null
             stop()
             if (file != null) listener.onResult(file.absolutePath)
-            else listener.onError("Speech playback unavailable for this language.")
+            else listener.onFailure(failure)
         }
 
         val progress = object : UtteranceProgressListener() {
@@ -47,7 +47,7 @@ internal class AndroidSpeechSynthesizer(
             }
         }
 
-        main.postDelayed({ finish(false) }, 10_000)
+        main.postDelayed({ finish(false, SpeechFailure.TIMEOUT) }, 10_000)
         try {
             engine = TextToSpeech(app) { status ->
                 main.post {
@@ -61,7 +61,7 @@ internal class AndroidSpeechSynthesizer(
                             return@post
                         }
                         tts.setOnUtteranceProgressListener(progress)
-                        val file = File.createTempFile("saath_tts_", ".wav", app.cacheDir)
+                        val file = SpeechAudio.create(app, "saath_tts_")
                         output = file
                         val result = tts.synthesizeToFile(text, Bundle(), file, id.toString())
                         if (result != TextToSpeech.SUCCESS) finish(false)
@@ -80,10 +80,19 @@ internal class AndroidSpeechSynthesizer(
     override fun stop() {
         generation++
         main.removeCallbacksAndMessages(null)
-        engine?.stop()
-        engine?.shutdown()
+        val previous = engine
         engine = null
-        output?.delete()
+        try {
+            previous?.stop()
+        } catch (_: RuntimeException) {
+            // An engine can disappear during a request. Still release the binding and file.
+        }
+        try {
+            previous?.shutdown()
+        } catch (_: RuntimeException) {
+            // A disconnected engine may already have unbound.
+        }
+        output?.let(SpeechAudio::discard)
         output = null
     }
 }

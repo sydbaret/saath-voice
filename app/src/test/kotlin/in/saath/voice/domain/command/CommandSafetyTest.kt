@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 class CommandSafetyTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val repository = Mockito.mock(ContactRepository::class.java)
-    private val parser get() = CommandParser(repository, SpeechConfiguration(context))
+    private val parser by lazy { CommandParser(repository, SpeechConfiguration(context)) }
 
     @Test fun wordBoundariesAndMixedLanguage() {
         assertEquals(CommandType.UNKNOWN, parser.parse(null).action)
@@ -71,5 +71,62 @@ class CommandSafetyTest {
         assertEquals(CommandType.VIDEO_CALL, request.action)
         assertEquals("रिशु", request.contactName)
         assertTrue(parser.parse("कॉल मत करो").isNegated)
+    }
+
+    @Test fun exactCallsAreSeparateFromSearchSuggestions() {
+        val joanne = Contact("Joanne")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(joanne))
+        for (utterance in listOf("call Ann", "voice call Ann", "video call Ann", "open chat Ann")) {
+            val result = parser.resolve(utterance)
+            assertTrue(utterance, result.matches.isEmpty())
+            assertTrue(utterance, result.needsClarification())
+        }
+        assertEquals(joanne, parser.resolve("find Ann").matches.single())
+        val ann = Contact("Ann")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(ann, joanne))
+        assertEquals(ann, parser.resolve("call Ann").matches.single())
+        assertTrue(parser.resolve("find Ann").needsUserSelection())
+    }
+
+    @Test fun competingRecipientsNeverFallThroughToTheLastRelationship() {
+        val son = Contact("Arun", relationships = "son")
+        val daughter = Contact("Maya", relationships = "daughter")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(son, daughter))
+        for (utterance in listOf("call my son aur daughter", "call son daughter", "call son or daughter",
+            "बेटे और बेटी को कॉल करो", "কল ছেলে ও মেয়ে", "call Arun and Maya")) {
+            assertTrue(utterance, parser.resolve(utterance).needsClarification())
+            assertTrue(utterance, parser.resolve(utterance).matches.isEmpty())
+        }
+        assertEquals(son, parser.resolve("मेरे बेटे की चैट खोलो").matches.single())
+        assertEquals(son, parser.resolve("আমার ছেলের চ্যাট খুলে দাও").matches.single())
+    }
+
+    @Test fun useTheSameVocabularyForTeachingAndCalling() {
+        val nickname = Contact("Maya", nicknamesList = listOf("মা"), languageVariations = "DoNotMatch")
+        val parent = Contact("Mira", relationships = "mother")
+        val coach = Contact("Anna", relationships = "tennis coach")
+        val snapshot = listOf(nickname, parent, coach)
+        Mockito.`when`(repository.loadAll()).thenReturn(snapshot)
+        assertTrue(parser.resolveAlias("মা", snapshot).needsUserSelection())
+        assertTrue(parser.resolve("কল মা").needsUserSelection())
+        assertTrue(parser.resolve("আমার মাকে কল করো").needsUserSelection())
+        assertTrue(parser.resolve("call আমার মা").needsUserSelection())
+        assertEquals(coach, parser.resolve("call TENNIS   coach").matches.single())
+        assertEquals(coach, parser.resolveAlias("tennis coach", snapshot).matches.single())
+        assertTrue(parser.resolve("call DoNotMatch").matches.isEmpty())
+    }
+
+    @Test fun mixedScriptNamesResolveAndRegionalNegationsWin() {
+        val maya = Contact("Maya", bengaliPronunciation = "মায়া")
+        Mockito.`when`(repository.loadAll()).thenReturn(listOf(maya))
+        for (utterance in listOf("মায়া কো WhatsApp पर ঢুঁঢ়ো", "মায়াকে ভিডিও কল করো।",
+            "Maya को वीडियो कॉल करो।", "Maya ko video call karo")) {
+            assertEquals(utterance, maya, parser.resolve(utterance).matches.single())
+        }
+        for (utterance in listOf("don’t call Maya", "না কল মায়া", "Maya ko call mat karo",
+            "नहीं कॉल Maya", "nahin call Maya", "বন্ধ কল মায়া")) {
+            assertTrue(utterance, parser.parse(utterance).isNegated)
+            assertTrue(utterance, parser.resolve(utterance).matches.isEmpty())
+        }
     }
 }

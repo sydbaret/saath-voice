@@ -1,85 +1,119 @@
 package `in`.saath.voice.domain.command
 
+import `in`.saath.voice.domain.Contact
 import `in`.saath.voice.domain.ContactRepository
-import `in`.saath.voice.speech.SpeechResultListener
+import java.text.Normalizer
 
 /** Match complete words so that "no" in "Nora" and "son" in "Jackson" are names. */
 class CommandParser(
     private val repository: ContactRepository,
-    vocabulary: CommandVocabulary
+    private val vocabulary: CommandVocabulary
 ) {
     private val resolver = ContactResolver()
-    private val platform = vocabulary.defaultPlatform.lowercase()
-    private val phrases = buildList {
-        fun addWords(words: Set<String>, type: CommandType? = null) {
-            words.forEach { word ->
-                val tokens = tokenize(word.lowercase())
-                if (tokens.isNotEmpty()) add(Phrase(tokens, type))
-            }
-        }
-        addWords(vocabulary.cancelKeywords, CommandType.CANCEL)
-        addWords(vocabulary.videoCallKeywords, CommandType.VIDEO_CALL)
-        addWords(vocabulary.voiceCallKeywords, CommandType.VOICE_CALL)
-        addWords(vocabulary.callKeywords, CommandType.CALL)
-        addWords(vocabulary.findKeywords, CommandType.FIND)
-        addWords(vocabulary.openChatKeywords, CommandType.OPEN_CHAT)
-        addWords(vocabulary.stopWords)
-    }.sortedByDescending { it.words.size }
-    private val negatives = vocabulary.negationKeywords.map { tokenize(it.lowercase()) }.filter { it.isNotEmpty() }
-    private val relations = vocabulary.relationshipKeywords
 
-    fun parse(rawInput: String?): InterpretedCommand {
-        val text = rawInput.orEmpty()
+    private data class Lexicon(
+        val platform: String,
+        val relations: Set<String>,
+        val groups: List<Pair<Set<String>, CommandType?>>,
+        val negatives: Set<String>
+    ) {
+        val phrases by lazy {
+            groups.flatMap { (keywords, type) ->
+                keywords.map { Phrase(tokenize(VoiceVocabulary.normalize(it)), type) }
+            }.filter { it.words.isNotEmpty() }.sortedByDescending { it.words.size }
+        }
+        val negations by lazy {
+            negatives.map { tokenize(VoiceVocabulary.normalize(it)) }.filter { it.isNotEmpty() }
+        }
+    }
+
+    @Volatile private var cached: Lexicon? = null
+
+    // Existing parsers must respect edited preferences without rebuilding every regex on each turn.
+    private fun terms(): Lexicon {
+        val latest = with(vocabulary) {
+            Lexicon(
+                defaultPlatform.lowercase(),
+                relationshipKeywords.mapTo(mutableSetOf(), VoiceVocabulary::normalize),
+                listOf(
+                    cancelKeywords to CommandType.CANCEL,
+                    videoCallKeywords to CommandType.VIDEO_CALL,
+                    voiceCallKeywords to CommandType.VOICE_CALL,
+                    callKeywords to CommandType.CALL,
+                    findKeywords to CommandType.FIND,
+                    openChatKeywords to CommandType.OPEN_CHAT,
+                    stopWords to null
+                ), negationKeywords + (VoiceVocabulary.negative - cancelKeywords)
+            )
+        }
+        return cached?.takeIf { it == latest } ?: latest.also { cached = it }
+    }
+
+    fun parse(rawInput: String?): InterpretedCommand = parse(rawInput.orEmpty(), recipientOnly = false)
+
+    // Parse an alias as the recipient of an exact call, using the same vocabulary as voice input.
+    fun resolveAlias(alias: String, contacts: List<Contact>): ResolutionResult =
+        resolver.resolve(parse(alias, recipientOnly = true), contacts)
+
+    internal fun recipient(raw: String) = parse(raw, recipientOnly = true)
+    internal fun snapshot() = repository.loadAll()
+
+    internal fun resolve(command: InterpretedCommand, contacts: List<Contact>, checkActive: () -> Unit) =
+        resolver.resolve(command, contacts, checkActive)
+
+    private fun parse(text: String, recipientOnly: Boolean): InterpretedCommand {
+        val lexicon = terms()
         val words = tokenize(text)
-        val lower = words.map { it.lowercase() }
+        val lower = words.map(VoiceVocabulary::normalize)
         val names = mutableListOf<String>()
         val actions = mutableSetOf<CommandType>()
         var relationship: String? = null
         var negated = false
+        var conflict = false
+        var connector = false
         var index = 0
         while (index < words.size) {
             val word = lower[index]
-            val negative = negatives.firstOrNull { lower.matchesAt(index, it) }
-            val phrase = phrases.firstOrNull { lower.matchesAt(index, it.words) }
+            val negative = lexicon.negations.firstOrNull { lower.matchesAt(index, it) }
+            val phrase = lexicon.phrases.firstOrNull { lower.matchesAt(index, it.words) }
             when {
                 negative != null -> {
                     negated = true
                     index += negative.size
+                }
+                word in VoiceVocabulary.connectors -> {
+                    connector = true
+                    index++
                 }
                 phrase != null -> {
                     phrase.action?.let(actions::add)
                     index += phrase.words.size
                 }
                 else -> {
-                    if (word in relations) relationship = word
-                    else if (word != platform) names.add(words[index])
+                    if (word in lexicon.relations || word.removeSuffix("কে") in lexicon.relations) {
+                        if (relationship != null) conflict = true
+                        relationship = word
+                    } else if (word != lexicon.platform) names.add(words[index])
                     index++
                 }
             }
         }
         val action = when {
             CommandType.CANCEL in actions -> CommandType.CANCEL
+            recipientOnly -> if (actions.isEmpty()) CommandType.CALL else CommandType.UNKNOWN
             actions == setOf(CommandType.FIND, CommandType.OPEN_CHAT) -> CommandType.FIND
             else -> actions.singleOrNull() ?: CommandType.UNKNOWN
         }
         val actionable = action != CommandType.UNKNOWN && action != CommandType.CANCEL
         return InterpretedCommand(
-            action, names.joinToString(" ").takeIf { actionable && it.isNotBlank() },
-            relationship.takeIf { actionable }, negated || action == CommandType.CANCEL,
-            platform.takeIf { it in lower }, text, languageOf(text)
+            action, names.joinToString(" ").takeIf { actionable && it.isNotBlank() && !conflict && !connector },
+            relationship.takeIf { actionable && !conflict && !connector }, negated || action == CommandType.CANCEL,
+            lexicon.platform.takeIf { it in lower }, text, languageOf(text), conflict || connector
         )
     }
 
-    fun resolve(rawInput: String) = resolver.resolve(parse(rawInput), repository)
-
-    fun handleVoiceInput(rawInput: String, listener: SpeechResultListener) {
-        val command = parse(rawInput)
-        if (command.isNegated) return listener.onResult("Cancelled.")
-        if (command.action == CommandType.UNKNOWN) return listener.onError("Unknown command")
-        val result = resolver.resolve(command, repository)
-        val match = result.matches.singleOrNull() ?: return listener.onError(result.statusMessage)
-        listener.onResult("Action: ${command.action}, resolved to: ${match.exactName}")
-    }
+    fun resolve(command: InterpretedCommand) = resolver.resolve(command, repository)
+    fun resolve(rawInput: String) = resolve(parse(rawInput))
 
     private fun List<String>.matchesAt(start: Int, phrase: List<String>) =
         start + phrase.size <= size && phrase.indices.all { this[start + it] == phrase[it] }
@@ -95,7 +129,8 @@ class CommandParser(
 
     private companion object {
         val WORD = Regex("""[\p{L}\p{M}\p{N}]+(?:'[\p{L}\p{M}]+)*""")
-        fun tokenize(input: String) = WORD.findAll(input.replace('’', '\'')).map { it.value }.toList()
+        fun tokenize(input: String) = WORD.findAll(Normalizer.normalize(input.replace('’', '\''), Normalizer.Form.NFC))
+            .map { it.value }.toList()
     }
 }
 

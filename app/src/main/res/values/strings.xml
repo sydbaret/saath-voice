@@ -24,7 +24,7 @@
     <string name="err_exact_name_required">Enter a WhatsApp name.</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_yes">Yes</string>
-    <string name="accessibility_service_description">Saath uses the visible WhatsApp screen to find your contact after confirmation.</string>
+    <string name="accessibility_service_description">Optional. Saath can check which WhatsApp screen opened. You choose the person and place the call yourself.</string>
     <string name="widget_description">One-tap voice access from the home screen</string>
     <string name="widget_label">Speak</string>
     <string name="widget_permission_missing">Allow microphone access to use your voice.</string>
@@ -45,6 +45,5 @@
     <string name="str_confirmation_retry">Please say yes or no.</string>
     <string name="str_microphone_required">Microphone permission required.</string>
     <string name="str_navigation_cancelled">Navigation cancelled.</string>
-    <string name="str_confirmation_open_chat">Open the chat with %s?</string>
     <string name="str_confirmation_find">Find %s on WhatsApp?</string>
 </resources>

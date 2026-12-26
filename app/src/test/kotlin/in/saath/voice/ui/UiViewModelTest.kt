@@ -1,6 +1,15 @@
 package `in`.saath.voice.ui
 
 import `in`.saath.voice.R
+import androidx.lifecycle.SavedStateHandle
+import `in`.saath.voice.domain.StaleContact
+import `in`.saath.voice.domain.ContactRepair
+import `in`.saath.voice.domain.command.CommandParser
+import `in`.saath.voice.domain.command.CommandVocabulary
+import `in`.saath.voice.domain.interaction.Recovery
+import `in`.saath.voice.speech.SpeechFailure
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import `in`.saath.voice.backend.BackendConnectionManager
 import `in`.saath.voice.backend.BackendState
 import `in`.saath.voice.domain.Contact
@@ -30,6 +39,18 @@ import org.mockito.Mockito.*
 @OptIn(ExperimentalCoroutinesApi::class)
 class UiViewModelTest {
     private val people = FakeContacts()
+    private val parser = CommandParser(people, object : CommandVocabulary {
+        override val defaultPlatform = "whatsapp"
+        override val stopWords = setOf("the", "my")
+        override val findKeywords = setOf("find")
+        override val callKeywords = setOf("call")
+        override val openChatKeywords = setOf("open")
+        override val voiceCallKeywords = setOf("কল")
+        override val videoCallKeywords = setOf("video call")
+        override val cancelKeywords = setOf("cancel")
+        override val relationshipKeywords = setOf("মা", "mother")
+        override val negationKeywords = setOf("no")
+    })
     private val speech = mock(SpeechRecognizer::class.java)
     private val voice = mock(VoiceInteractionManager::class.java)
     private val backend = mock(BackendConnectionManager::class.java)
@@ -93,7 +114,7 @@ class UiViewModelTest {
             id = "1", relationships = "mother", languageVariations = "variation", nicknamesList = listOf("Mimi")
         )
         people.save(maya)
-        val vm = ContactEditorViewModel("1", people, speech)
+        val vm = ContactEditorViewModel("1", people, speech, parser, SavedStateHandle())
         val initial = (vm.state.value as EditorState.Editing).draft
         vm.change(initial.copy(exactName = "   "))
         vm.save()
@@ -115,7 +136,7 @@ class UiViewModelTest {
     @Test
     fun nicknameRecognitionRequiresReviewAndRejectsCancelledCallbacks() = runTest {
         people.save(Contact("Maya", "", "", "", id = "1"))
-        val vm = ContactEditorViewModel("1", people, speech)
+        val vm = ContactEditorViewModel("1", people, speech, parser, SavedStateHandle())
         fun editing() = vm.state.value as EditorState.Editing
         val captor = ArgumentCaptor.forClass(SpeechResultListener::class.java)
         vm.requestSpeech(false)
@@ -168,20 +189,165 @@ class UiViewModelTest {
         verify(language).setLanguage(Language.BENGALI)
         assertEquals(Language.BENGALI, locale.state.value)
         val settings = SettingsViewModel(backend)
-        settings.connect()
-        verify(backend).connect()
+        val certificate = byteArrayOf(1, 2, 3)
+        settings.connect(certificate, "123456")
+        verify(backend).connect(certificate, "123456")
         settings.disconnect()
         verify(backend).disconnect()
         settings.unpair()
         verify(backend).unpair()
     }
 
+    @Test fun teachingUsesTheCallResolverOnProbeAndSave() = runTest {
+        val owner = Contact("A", id = "1")
+        people.save(owner)
+        val vm = ContactEditorViewModel(owner.id, people, speech, parser, SavedStateHandle())
+        fun editing() = vm.state.value as EditorState.Editing
+        vm.addNickname("মা")
+        assertEquals(listOf("মা"), editing().draft.nicknames)
+        // Another editor can save an alias between teaching, testing and committing.
+        people.save(Contact("B", id = "2", relationships = "mother", hindiPronunciation = "माया"))
+        vm.requestSpeech(true)
+        vm.permissionResult(true)
+        val captor = ArgumentCaptor.forClass(SpeechResultListener::class.java)
+        verify(speech).startListening(captor.capture())
+        captor.value.onResult("মা")
+        assertEquals(NicknameSpeech.Test("মা", false), editing().speech)
+        vm.save()
+        assertEquals(R.string.nickname_conflict, editing().error)
+        assertTrue(people.loadAll().first { it.id == "1" }.nicknamesList.isEmpty())
+        vm.addNickname("माया")
+        assertEquals(R.string.nickname_conflict, editing().error)
+        vm.addNickname("the")
+        assertEquals(R.string.nickname_conflict, editing().error)
+    }
+
+    @Test fun newDisplayNameCannotStealAnotherPersonsSpokenNameOrRelationship() = runTest {
+        people.save(Contact("A", id = "1", relationships = "mother", spokenName = "Mi  Ni"))
+        val vm = ContactEditorViewModel(null, people, speech, parser, SavedStateHandle())
+        for (name in listOf("মা", "mi ni")) {
+            vm.change(ContactDraft(exactName = name))
+            vm.save()
+            assertEquals(R.string.nickname_conflict, (vm.state.value as EditorState.Editing).error)
+            assertEquals("1", people.loadAll().single().id)
+        }
+    }
+
+    @Test fun savedDraftSurvivesRecreationWithoutResumingSpeechOrOverwritingDeletedRecord() = runTest {
+        people.save(Contact("A", id = "1"))
+        val saved = SavedStateHandle()
+        val vm = ContactEditorViewModel("1", people, speech, parser, saved)
+        vm.change(ContactDraft(exactName = "Edited", newNickname = "Mini"))
+        vm.requestSpeech(false)
+        vm.permissionResult(true)
+        val restored = ContactEditorViewModel("1", people, speech, parser, saved)
+        val draft = restored.state.value as EditorState.Editing
+        assertEquals("Edited", draft.draft.exactName)
+        assertEquals("Mini", draft.draft.newNickname)
+        assertNull(draft.speech)
+        verify(speech, times(1)).startListening(any())
+        vm.cancelSpeech()
+        people.delete("1")
+        restored.save()
+        assertTrue((restored.state.value as EditorState.Editing).stale)
+        assertTrue(people.loadAll().isEmpty())
+    }
+
+    @Test fun nicknamePermissionLossAndTimeoutNeverTeachALateResult() = runTest {
+        people.save(Contact("A", id = "1"))
+        val vm = ContactEditorViewModel("1", people, speech, parser, SavedStateHandle())
+        fun editing() = vm.state.value as EditorState.Editing
+        vm.requestSpeech(false)
+        vm.permissionResult(false)
+        verify(speech, never()).startListening(any())
+        assertEquals(R.string.widget_permission_missing, editing().error)
+        vm.requestSpeech(false)
+        vm.permissionResult(true)
+        val captor = ArgumentCaptor.forClass(SpeechResultListener::class.java)
+        verify(speech).startListening(captor.capture())
+        assertEquals(NicknameSpeech.Starting, editing().speech)
+        captor.value.onSpeechStarted()
+        assertEquals(NicknameSpeech.Listening, editing().speech)
+        captor.value.onTranscribing()
+        assertEquals(NicknameSpeech.Transcribing, editing().speech)
+        advanceTimeBy(60_000)
+        runCurrent()
+        verify(speech).stop()
+        captor.value.onResult("Late")
+        assertNull(editing().speech)
+        assertEquals(SpeechFailure.TIMEOUT.message, editing().error)
+        assertTrue(editing().draft.nicknames.isEmpty())
+    }
+
+    @Test fun restoredLockedOrDuplicatePermissionResultsNeverStartASecondCapture() = runTest {
+        val model = HomeViewModel(language, people, backend, voice)
+        model.permissionResult(granted = true, locked = false)
+        assertTrue(model.requestPermission())
+        assertFalse(model.requestPermission())
+        model.permissionResult(granted = true, locked = true)
+        verify(voice, never()).start()
+        assertTrue(model.requestPermission())
+        model.permissionResult(granted = true, locked = false)
+        model.permissionResult(granted = true, locked = false)
+        verify(voice, times(1)).start()
+    }
+
+    @Test fun multiContactSourceNeedsDeliberateReplacementEvenAfterRestore() = runTest {
+        val key = "repair:document"
+        val repair = ContactRepair(key, Contact(""), "Unreadable document", wholeDocument = true)
+        people.repairs.value = listOf(repair)
+        val saved = SavedStateHandle(mapOf(ContactEditorViewModel.REPAIR_KEY to key))
+        val model = ContactEditorViewModel(null, people, speech, parser, saved)
+        model.change(ContactDraft(exactName = "Recovered"))
+        model.save()
+        assertTrue(people.loadAll().isEmpty())
+        model.confirmDocumentReplacement(true)
+        val restored = ContactEditorViewModel(null, people, speech, parser, saved)
+        restored.save()
+        assertTrue(people.loadAll().isEmpty())
+        restored.confirmDocumentReplacement(true)
+        restored.save()
+        assertEquals("Recovered", people.loadAll().single().exactName)
+    }
+
+    @Test fun replyCaptureAndExplicitRecoveryAreDistinctFromApproval() = runTest {
+        val vm = HomeViewModel(language, people, backend, voice)
+        vm.refreshLanguage()
+        assertFalse(vm.state.value.hasContacts)
+        people.save(Contact("A"))
+        assertTrue(vm.state.value.hasContacts)
+        vm.start(true)
+        vm.onConfirmation("Open?")
+        vm.onReplyListening()
+        assertEquals(VoicePanel.Cue.LISTENING, (vm.state.value.voice as VoicePanel.Confirm).cue)
+        vm.onTranscribing()
+        assertEquals(VoicePanel.Cue.TRANSCRIBING, (vm.state.value.voice as VoicePanel.Confirm).cue)
+        vm.onTapRequired("Tap to confirm")
+        assertEquals("Tap to confirm", (vm.state.value.voice as VoicePanel.Confirm).tapReason)
+        vm.repeatPrompt()
+        verify(voice).repeatPrompt()
+        vm.onRecovery("Choose", Recovery.CHOOSE_CONTACT)
+        assertTrue(checkNotNull(vm.state.value.voice).finished)
+        vm.confirm()
+        verify(voice, never()).confirm()
+        vm.start(true)
+        verify(voice, times(2)).start()
+    }
+
     private class FakeContacts : ContactRepository {
         val snapshots = MutableStateFlow<List<Contact>?>(emptyList())
         override val contacts = snapshots.filterNotNull()
+        override val repairs = MutableStateFlow<List<ContactRepair>>(emptyList())
         override fun loadAll() = snapshots.value.orEmpty()
         override suspend fun save(contact: Contact) {
             snapshots.value = loadAll().filterNot { it.id == contact.id } + contact
+        }
+        override suspend fun startRecovery() = Unit
+        override suspend fun saveEdit(original: Contact?, replacement: Contact, repairKey: String?,
+                                      validate: (List<Contact>) -> Unit) {
+            if (loadAll().find { it.id == replacement.id } != original) throw StaleContact()
+            validate(loadAll().filterNot { it.id == replacement.id } + replacement)
+            save(replacement)
         }
         override suspend fun delete(contactId: String): Int {
             val count = loadAll().size

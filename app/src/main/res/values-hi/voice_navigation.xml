@@ -10,8 +10,6 @@
     <string name="voice_no_response">जवाब साफ़ सुनाई नहीं दिया। फिर से कोशिश करें।</string>
     <string name="voice_which_contact">किसके लिए?</string>
     <string name="voice_repeat_request">कृपया नाम के साथ फिर से बताएँ कि क्या करना है।</string>
-    <string name="voice_confirm_call">क्या मैं %s को WhatsApp पर वॉइस कॉल करूँ?</string>
-    <string name="voice_confirm_video">क्या मैं %s को WhatsApp पर वीडियो कॉल करूँ?</string>
     <string name="voice_multiple_contacts">इस नाम से एक से अधिक संपर्क हैं। पूरा नाम बोलें।</string>
     <string name="voice_contact_missing">यह संपर्क नहीं मिला। नाम जाँचें या नया संपर्क जोड़ें।</string>
     <string name="voice_engine_missing">आवाज़ पहचानने की सेवा उपलब्ध नहीं है। Android में वॉइस इनपुट चालू करें या सेटिंग में स्पीच सर्वर से जुड़ें।</string>

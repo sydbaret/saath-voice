@@ -5,12 +5,24 @@ import `in`.saath.voice.config.SpeechConfiguration
 import `in`.saath.voice.data.remote.SpeechApi
 import `in`.saath.voice.diagnostics.DevelopmentDiagnostics
 import `in`.saath.voice.diagnostics.DevelopmentDiagnostics.Provider
+import `in`.saath.voice.diagnostics.DevelopmentDiagnostics.Outcome
+import `in`.saath.voice.speech.SpeechException
+import `in`.saath.voice.speech.SpeechFailure
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import java.io.File
 import java.io.IOException
 import java.net.Proxy
-import java.util.Base64
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+import okhttp3.CertificatePinner
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.function.BooleanSupplier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,59 +40,103 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 class BackendClient(private val config: SpeechConfiguration) {
-    private val requests = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val api by lazy {
-        // adb reverse is a loopback route. Never let a redirect or system proxy forward
-        // a pairing credential or a recording to an unrelated host.
+    internal class Session(val api: SpeechApi, val token: String) {
+        val requests = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+
+    @Volatile internal var current: Session? = null
+        private set
+    internal var onExpired: (Session) -> Unit = {}
+
+    // The user selects the public certificate supplied over authorized USB.
+    // Trust exactly that key, only for loopback. Keep normal hostname validation.
+    private fun transport(pem: ByteArray): SpeechApi {
         val url = config.baseUrl.toHttpUrl()
-        require(url.host == "127.0.0.1" && url.encodedPath == "/")
+        require(url.isHttps && url.host == "127.0.0.1" && url.encodedPath == "/" &&
+            url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
+        require(pem.size in 1..8192)
+        val certificate = CertificateFactory.getInstance("X.509")
+            .generateCertificate(pem.inputStream()) as X509Certificate
+        certificate.checkValidity()
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null, null)
+            setCertificateEntry("saath-bridge", certificate)
+        }
+        val manager = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            .apply { init(store) }.trustManagers.filterIsInstance<X509TrustManager>().single()
+        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }
         val http = OkHttpClient.Builder()
+            .sslSocketFactory(tls.socketFactory, manager)
+            .certificatePinner(CertificatePinner.Builder().add(url.host, CertificatePinner.pin(certificate)).build())
             .proxy(Proxy.NO_PROXY)
             .followRedirects(false)
             .retryOnConnectionFailure(false)
+            .addInterceptor(SpeechResponseLimit())
             .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(config.timeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .callTimeout(config.timeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .build()
-        Retrofit.Builder().baseUrl(url).client(http)
+        return Retrofit.Builder().baseUrl(url).client(http)
             .addConverterFactory(GsonConverterFactory.create())
             .build().create(SpeechApi::class.java)
     }
 
-    @Volatile private var credential: String? = null
-
-    internal suspend fun checkHealth() {
-        val result = api.health()
-        if (result["status"]?.asString != "ok" || result["speechAvailable"]?.asBoolean != true) {
-            throw IOException("Speech bridge unavailable")
+    internal suspend fun pair(certificate: ByteArray, code: String): Session {
+        val api = transport(certificate)
+        val health = api.health()
+        if (health["status"]?.asString != "ok" || health["protocol"]?.asInt != 2) {
+            throw PairingFailure(BridgeIssue.INCOMPATIBLE)
         }
+        if (health["speechAvailable"]?.asBoolean != true) throw PairingFailure(BridgeIssue.UNCONFIGURED)
+        if (!code.matches(Regex("[0-9]{8}"))) throw PairingFailure(BridgeIssue.CODE)
+        val token = api.pair(code)["credential"]?.asString?.takeIf(String::isNotBlank)
+            ?: throw PairingFailure(BridgeIssue.INCOMPATIBLE)
+        return Session(api, token)
     }
 
-    internal suspend fun pair(): String {
-        checkHealth()
-        return api.pair()["credential"]?.asString?.takeIf(String::isNotBlank)
-            ?: throw IOException("Invalid pairing response")
+    internal fun useSession(value: Session?) {
+        val old = current
+        current = value
+        if (old !== value) old?.requests?.coroutineContext?.cancelChildren()
     }
-
-    internal fun useSession(value: String?) {
-        credential = value
-        if (value == null) requests.coroutineContext.cancelChildren()
-    }
-
-    private fun session() = credential ?: throw IOException("Speech bridge disconnected")
 
     private fun <T> request(
-        provider: Provider, model: String, language: String, block: suspend () -> T
-    ): CompletableFuture<T> = requests.future {
-        val start = System.nanoTime()
-        var status = 0
-        try {
-            block().also { status = 200 }
-        } catch (failure: HttpException) {
-            status = failure.code()
-            throw failure
-        } finally {
-            val duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
-            DevelopmentDiagnostics.record(provider, model, language, status, duration, status == 200)
+        provider: Provider, model: String, language: String, block: suspend Session.() -> T
+    ): CompletableFuture<T> {
+        val owner = current ?: return CompletableFuture<T>().apply {
+            completeExceptionally(SpeechException(SpeechFailure.DISCONNECTED))
+        }
+        return owner.requests.future {
+            if (current !== owner) throw CancellationException("Expired session")
+            val start = System.nanoTime()
+            var status = 0
+            var outcome = Outcome.FAILED
+            try {
+                owner.block().also {
+                    status = 200
+                    outcome = Outcome.SUCCESS
+                }
+            } catch (failure: HttpException) {
+                status = failure.code()
+                if (status == 401 && current === owner) onExpired(owner)
+                throw SpeechException(failure.speechFailure())
+            } catch (_: TimeoutCancellationException) {
+                throw SpeechException(SpeechFailure.TIMEOUT)
+            } catch (failure: CancellationException) {
+                outcome = Outcome.CANCELLED
+                throw failure
+            } catch (_: com.google.gson.JsonParseException) {
+                throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+            } catch (_: com.google.gson.stream.MalformedJsonException) {
+                throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+            } catch (_: java.io.EOFException) {
+                throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+            } catch (failure: IOException) {
+                throw SpeechException(SpeechFailure.from(failure))
+            } finally {
+                val duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+                DevelopmentDiagnostics.record(provider, model, language, status, duration, outcome)
+            }
         }
     }
 
@@ -88,24 +144,32 @@ class BackendClient(private val config: SpeechConfiguration) {
     fun speechToTextMultipart(
         file: File, language: String, model: String, mode: String
     ): CompletableFuture<String> = request(Provider.SAARAS, model, language) {
+        validateRecording(file)
         val text = "text/plain".toMediaType()
         val part = MultipartBody.Part.createFormData(
             "file", "speech.wav", file.asRequestBody("audio/wav".toMediaType())
         )
-        val response = api.transcribe(session(), language.toRequestBody(text),
+        val response = api.transcribe(token, language.toRequestBody(text),
             model.toRequestBody(text), mode.toRequestBody(text), part)
+            ?: throw SpeechException(SpeechFailure.INVALID_RESPONSE)
         val transcript = response["transcript"]
         if (response.has("error") || transcript == null || !transcript.isJsonPrimitive ||
             !transcript.asJsonPrimitive.isString
         ) {
-            throw IOException("Missing transcript")
+            throw SpeechException(SpeechFailure.INVALID_RESPONSE)
         }
+        if (transcript.asString.isBlank()) throw SpeechException(SpeechFailure.NO_SPEECH)
         response.toString()
     }
 
+    @JvmOverloads
     fun textToSpeechBulbul(
-        text: String, language: String, speaker: String, pace: Double, format: String, timeoutMs: Int
+        text: String, language: String, speaker: String, pace: Double, format: String, timeoutMs: Int,
+        sessionCurrent: BooleanSupplier = BooleanSupplier { true }
     ): CompletableFuture<ByteArray> = request(Provider.BULBUL, config.bulbulModel, language) {
+        // The worker may resume after a reconnect. Verify the original generation after
+        // request() has pinned the session and before transferring the prompt.
+        if (!sessionCurrent.asBoolean) throw CancellationException("Expired prompt")
         val body = JsonObject().apply {
             addProperty("text", text)
             addProperty("model", config.bulbulModel)
@@ -114,9 +178,12 @@ class BackendClient(private val config: SpeechConfiguration) {
             addProperty("pace", pace)
             addProperty("output_audio_codec", format)
         }
-        val response = withTimeout(timeoutMs.toLong()) { api.synthesize(session(), body) }
-        val audio = response.getAsJsonArray("audios")?.firstOrNull()?.asString
-            ?.takeIf(String::isNotBlank) ?: throw IOException("Missing synthesized audio")
-        Base64.getDecoder().decode(audio)
+        val response = withTimeout(timeoutMs.toLong()) { api.synthesize(token, body) }
+            ?: throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+        val audio = response["audios"]?.takeIf { it.isJsonArray }?.asJsonArray?.singleOrNull()
+        if (response.has("error") || audio == null || !audio.isJsonPrimitive || !audio.asJsonPrimitive.isString) {
+            throw SpeechException(SpeechFailure.INVALID_RESPONSE)
+        }
+        decodePrompt(audio.asString)
     }
 }

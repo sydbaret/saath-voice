@@ -8,6 +8,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
 import `in`.saath.voice.config.SpeechConfiguration
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -19,18 +20,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** One owner per recording. Only the IO coroutine touches AudioRecord and the WAV stream. */
-class AudioRecorder(
-    context: Context,
-    private val config: SpeechConfiguration
-) {
+class AudioRecorder(context: Context, private val config: SpeechConfiguration) {
     interface Callback {
+        fun onReadyForSpeech()
+        fun onSpeechStarted()
         fun onRecordingComplete(file: File)
-        fun onError(error: String)
+        fun onFailure(error: SpeechFailure)
     }
 
     private val app = context.applicationContext
@@ -49,25 +52,28 @@ class AudioRecorder(
             var pending: File? = null
             try {
                 val file = withContext(Dispatchers.IO) {
-                    val output = File.createTempFile("saath_input_", ".wav", app.cacheDir)
+                    val output = SpeechAudio.create(app, "saath_input_")
                     pending = output
-                    record(output)
+                    capturePcm(output, config, { Microphone(app) }, onReadyForSpeech = {
+                        withContext(Dispatchers.Main.immediate) { listener.onReadyForSpeech() }
+                    }) {
+                        withContext(Dispatchers.Main.immediate) { listener.onSpeechStarted() }
+                    }
                     output
                 }
                 pending = null
                 listener.onRecordingComplete(file)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: SecurityException) {
-                listener.onError("Microphone permission required.")
-            } catch (_: IOException) {
-                listener.onError("Unable to record audio.")
-            } catch (_: IllegalStateException) {
-                listener.onError("Microphone unavailable.")
-            } catch (_: IllegalArgumentException) {
-                listener.onError("Invalid recording configuration.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ensureActive()
+                listener.onFailure(when (failure) {
+                    is SecurityException -> SpeechFailure.PERMISSION
+                    is SpeechException -> failure.failure
+                    else -> SpeechFailure.BUSY
+                })
             } finally {
-                pending?.delete()
+                pending?.let(SpeechAudio::discard)
             }
         }
     }
@@ -76,59 +82,96 @@ class AudioRecorder(
         job?.cancel()
         job = null
     }
+}
 
-    private suspend fun record(output: File) {
-        val rate = config.sampleRate
-        val minSize = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        require(minSize > 0)
+internal interface PcmInput : Closeable {
+    fun start()
+    fun read(destination: ShortArray, limit: Int): Int
+}
+
+private const val RATE = 16_000
+private const val FRAME = RATE / 20
+private val microphoneOwner = Mutex()
+
+private class Microphone(app: Context) : PcmInput {
+    private val audio: AudioRecord
+
+    init {
+        val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        require(minimum > 0)
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             throw SecurityException()
         }
-        // Read at most 50ms at once so cancellation doesn't block the next recording.
-        val samples = ShortArray(rate / 20)
-        val audio = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT, maxOf(minSize, samples.size * 2))
+        audio = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, FRAME * 2))
+    }
+
+    override fun start() {
+        check(audio.state == AudioRecord.STATE_INITIALIZED)
+        audio.startRecording()
+        check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+    }
+
+    override fun read(destination: ShortArray, limit: Int): Int =
+        audio.read(destination, 0, limit, AudioRecord.READ_NON_BLOCKING)
+
+    override fun close() {
         try {
-            check(audio.state == AudioRecord.STATE_INITIALIZED)
-            currentCoroutineContext().ensureActive()
-            audio.startRecording()
-            check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-            val start = SystemClock.elapsedRealtime()
-            val maxDuration = config.maxDurationMs.coerceIn(1_000, 30_000)
-            // A buffered read can cross the deadline. Sarvam limits the WAV duration itself.
-            var remaining = sampleLimit(rate, maxDuration)
-            val pause = config.maxPauseMs.coerceAtLeast(250)
-            val threshold = config.silenceThreshold
-            var lastSpeech: Long? = null
-            val bytes = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            RandomAccessFile(output, "rw").use { wav ->
-                wav.seek(44)
-                while (remaining > 0 && SystemClock.elapsedRealtime() - start < maxDuration) {
-                    currentCoroutineContext().ensureActive()
-                    val count = audio.read(samples, 0, minOf(samples.size, remaining))
-                    if (count <= 0) throw IOException()
-                    remaining -= count
-                    bytes.clear()
-                    bytes.asShortBuffer().put(samples, 0, count)
-                    wav.write(bytes.array(), 0, count * 2)
-                    val now = SystemClock.elapsedRealtime()
-                    if (hasSpeech(samples, count, threshold)) {
-                        lastSpeech = now
-                    } else if (lastSpeech != null && now - lastSpeech >= pause) {
-                        break
-                    }
-                }
-                if (lastSpeech == null) throw IOException()
-                val size = (wav.length() - 44).toInt()
-                wav.seek(0)
-                wav.write(wavHeader(rate, size))
-            }
+            if (audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) audio.stop()
         } finally {
-            try {
-                if (audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) audio.stop()
-            } finally {
-                audio.release()
+            audio.release()
+        }
+    }
+}
+
+/** The same owner protects all recorder instances, including a restart while cancellation unwinds. */
+internal suspend fun capturePcm(
+    output: File,
+    config: SpeechConfiguration,
+    open: () -> PcmInput,
+    now: () -> Long = SystemClock::elapsedRealtime,
+    onReadyForSpeech: suspend () -> Unit = {},
+    onSpeechStarted: suspend () -> Unit
+) = microphoneOwner.withLock {
+    val duration = config.maxDurationMs.coerceIn(1_000, 30_000)
+    val pause = config.maxPauseMs.coerceIn(250, 2_000)
+    val threshold = config.silenceThreshold
+    val samples = ShortArray(FRAME)
+    val bytes = ByteBuffer.allocate(FRAME * 2).order(ByteOrder.LITTLE_ENDIAN)
+    var remaining = sampleLimit(RATE, duration)
+    var lastSpeech: Long? = null
+
+    open().use { audio ->
+        currentCoroutineContext().ensureActive()
+        audio.start()
+        val start = now()
+        onReadyForSpeech()
+        RandomAccessFile(output, "rw").use { wav ->
+            wav.setLength(0)
+            wav.seek(44)
+            while (remaining > 0 && now() - start < duration) {
+                currentCoroutineContext().ensureActive()
+                val limit = minOf(samples.size, remaining)
+                val count = runInterruptible { audio.read(samples, limit) }
+                if (count !in 0..limit) throw IOException("Invalid audio read")
+                if (count == 0) {
+                    delay(10)
+                    continue
+                }
+                remaining -= count
+                bytes.asShortBuffer().put(samples, 0, count)
+                wav.write(bytes.array(), 0, count * 2)
+                val at = now()
+                val previous = lastSpeech
+                if (hasSpeech(samples, count, threshold)) {
+                    if (previous == null) onSpeechStarted()
+                    lastSpeech = at
+                } else if (previous != null && at - previous >= pause) break
             }
+            if (lastSpeech == null) throw SpeechException(SpeechFailure.NO_SPEECH)
+            val size = (wav.length() - 44).toInt()
+            wav.seek(0)
+            wav.write(wavHeader(RATE, size))
         }
     }
 }

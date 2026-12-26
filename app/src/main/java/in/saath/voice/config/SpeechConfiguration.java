@@ -3,6 +3,7 @@ package in.saath.voice.config;
 import android.content.Context;
 import android.content.SharedPreferences;
 import in.saath.voice.domain.command.CommandVocabulary;
+import in.saath.voice.domain.command.VoiceVocabulary;
 import org.json.JSONObject;
 import java.util.Locale;
 import java.util.HashSet;
@@ -15,18 +16,26 @@ public class SpeechConfiguration implements CommandVocabulary {
         this.prefs = context.getSharedPreferences("speech_config", Context.MODE_PRIVATE);
     }
 
-    public String getBaseUrl() { return prefs.getString("base_url", "http://127.0.0.1:4319/"); }
-    public int getTimeoutMs() { return prefs.getInt("timeout_ms", 30000); }
-    public int getSampleRate() { return prefs.getInt("sample_rate", 16000); }
-    public int getSilenceThreshold() { return prefs.getInt("silence_threshold", 500); }
-    public int getMaxPauseMs() { return prefs.getInt("max_pause_ms", 5000); }
-    public int getMaxDurationMs() { return prefs.getInt("max_duration_ms", 30000); }
-    public String getSaarasModel() { return prefs.getString("saaras_model", "saaras:v4"); }
-    public String getSaarasMode() { return prefs.getString("saaras_mode", "transcribe"); }
-    public String getBulbulModel() { return prefs.getString("bulbul_model", "bulbul:v3"); }
+    // The bridge only accepts this profile. Do not inherit an obsolete or remote server URL.
+    public String getBaseUrl() { return "https://127.0.0.1:4319/"; }
+    public int getTimeoutMs() { return 15_000; }
+    public int getSampleRate() { return 16_000; }
+    public int getSilenceThreshold() { return bounded("silence_threshold", 500, 1, 32_766); }
+    public int getMaxPauseMs() { return bounded("max_pause_ms", 1_000, 250, 2_000); }
+    public int getMaxDurationMs() { return bounded("max_duration_ms", 30_000, 1_000, 30_000); }
+    public String getSaarasModel() { return "saaras:v4"; }
+    public String getSaarasMode() { return "transcribe"; }
+    public String getBulbulModel() { return "bulbul:v3"; }
+
+    private int bounded(String key, int fallback, int min, int max) {
+        Object raw = prefs.getAll().get(key);
+        return raw instanceof Integer value ? Math.max(min, Math.min(max, value)) : fallback;
+    }
+
     public String getLanguageCode() { return prefs.getString("language_code", "hi-IN"); }
     public void setLanguageCode(String code) {
-        prefs.edit().putString("language_code", code.split("-")[0] + "-IN").apply();
+        String region = code.split("-")[0] + "-IN";
+        if (!region.equals(getLanguageCode())) prefs.edit().putString("language_code", region).apply();
     }
     public String getRecognitionProvider() { return prefs.getString("recognition_provider", "android"); }
     public void setRecognitionProvider(String provider) {
@@ -35,11 +44,11 @@ public class SpeechConfiguration implements CommandVocabulary {
     public String getDefaultPlatform() { return prefs.getString("default_platform", "whatsapp"); }
     public Set<String> getStopWords() {
         return parseKeywords("stop_words",
-            "मेरे,मेरी,मेरा,की,का,के,को,पर,करो,करना,कर,मुझे,mere,meri,mera,ka,ke,ki,ko,par,mein,se,aur,bhi,karo,my,on,please,to,for,the,আমার,করো,কর,দাও,এ,amar,er,te,e,ar");
+            "मेरे,मेरी,मेरा,की,का,के,को,पर,करो,करना,कर,मुझे,mere,meri,mera,ka,ke,ki,ko,par,mein,se,aur,bhi,karo,my,on,please,to,for,the,আমার,করো,কর,দাও,এ,amar,er,te,e,ar,কো,and,or,और,या,ও,আর,এবং,ya");
     }
-    public int getWhatsAppTimeoutMs() { return prefs.getInt("whatsapp_timeout_ms", 30000); }
-    public int getMaxConfirmationRetries() { return prefs.getInt("max_confirmation_retries", 2); }
-    public int getConfirmationTimeoutMs() { return prefs.getInt("confirmation_timeout_ms", 10000); }
+    public int getWhatsAppTimeoutMs() { return bounded("whatsapp_timeout_ms", 30_000, 1_000, 30_000); }
+    public int getMaxConfirmationRetries() { return bounded("max_confirmation_retries", 2, 0, 2); }
+    public int getConfirmationTimeoutMs() { return bounded("confirmation_timeout_ms", 10_000, 3_000, 15_000); }
     public Set<String> getVoiceCallKeywords() {
         return parseKeywords("voice_call_keywords",
             "কল,voice call,वॉइस कॉल,ভয়েস কল");
@@ -66,11 +75,10 @@ public class SpeechConfiguration implements CommandVocabulary {
     }
     public Set<String> getNegationKeywords() {
         return parseKeywords("negation_keywords",
-            "नहीं,नही,मत,ना,না,no,not,don't,dont,do not,nahi,mat");
+            "नहीं,नही,मत,ना,না,no,not,don't,dont,do not,nahi,mat,nahin,nah,never,na,বন্ধ,রুকো");
     }
     public Set<String> getRelationshipKeywords() {
-        return parseKeywords("relationship_keywords",
-            "बेटे,बेटा,माँ,माता,पिता,पिताजी,दादा,दादी,नाना,नानी,भाई,बहन,पत्नी,पति,मित्र,दोस्त,son,daughter,mother,father,brother,sister,wife,husband,friend,student,ছেলে,কন্যা,মা,বাবা,পিতা,দাদা,দিদা,নানা,নানী,ভাই,বোন,স্ত্রী,স্বামী,বন্ধু,শিক্ষার্থী,ছেলের,beta,bete,beti,बेटी,মেয়ে");
+        return parseKeywords("relationship_keywords", VoiceVocabulary.DEFAULT_RELATIONSHIPS);
     }
 
     /** Null delegates to the selected Android string resources. */

@@ -25,6 +25,7 @@ public class SaarasSpeechRecognizerTest {
     private Context app;
     private BackendClient mockBackendClient;
     private AudioRecorder mockAudioRecorder;
+    private boolean connected = true;
 
     @Before
     public void setUp() {
@@ -32,7 +33,7 @@ public class SaarasSpeechRecognizerTest {
         SpeechConfiguration config = new SpeechConfiguration(app);
         mockBackendClient = mock(BackendClient.class);
         mockAudioRecorder = mock(AudioRecorder.class);
-        recognizer = new SaarasSpeechRecognizer(config, mockBackendClient, mockAudioRecorder);
+        recognizer = new SaarasSpeechRecognizer(config, mockBackendClient, mockAudioRecorder, () -> connected);
     }
 
     @Test
@@ -61,49 +62,88 @@ public class SaarasSpeechRecognizerTest {
         assertEquals("hello world", t);
     }
 
-    @Test
-    public void extractTranscript_fallbackQuoted() throws Exception {
-        String resp = "{\"error\":\"something\"}";
-        String t = recognizer.extractTranscript(resp);
-        assertEquals("something", t);
+    private void assertFailure(CompletableFuture<String> response, SpeechFailure expected) {
+        File wav = AudioFixturesKt.inputClip(app);
+        SpeechResultListener listener = mock(SpeechResultListener.class);
+        recognizer.startListening(listener);
+        ArgumentCaptor<AudioRecorder.Callback> callback = ArgumentCaptor.forClass(AudioRecorder.Callback.class);
+        verify(mockAudioRecorder, atLeastOnce()).setCallback(callback.capture());
+        when(mockBackendClient.speechToTextMultipart(eq(wav), anyString(), anyString(), anyString())).thenReturn(response);
+        callback.getValue().onReadyForSpeech();
+        callback.getValue().onSpeechStarted();
+        callback.getValue().onRecordingComplete(wav);
+        shadowOf(Looper.getMainLooper()).idle();
+        org.mockito.InOrder order = inOrder(listener);
+        order.verify(listener).onReadyForSpeech();
+        order.verify(listener).onSpeechStarted();
+        order.verify(listener).onTranscribing();
+        order.verify(listener).onFailure(expected);
+        verifyNoMoreInteractions(listener);
+        assertFalse(wav.exists());
+    }
+
+    private CompletableFuture<String> failed(Throwable error) {
+        CompletableFuture<String> request = new CompletableFuture<>();
+        request.completeExceptionally(error);
+        return request;
     }
 
     @Test
-    public void extractTranscript_plainText() throws Exception {
-        String resp = "just a plain transcript";
-        String t = recognizer.extractTranscript(resp);
-        assertEquals("just a plain transcript", t);
+    public void neverTreatErrorPayloadAsTranscript() {
+        assertFailure(CompletableFuture.completedFuture("{\"error\":\"something\"}"), SpeechFailure.INVALID_RESPONSE);
+        assertFailure(CompletableFuture.completedFuture("{\"error\":true,\"transcript\":\"yes\"}"), SpeechFailure.INVALID_RESPONSE);
     }
 
     @Test
-    public void mapError_authentication() {
-        assertEquals("Authentication failed", recognizer.mapError(new RuntimeException("401 Unauthorized")));
+    public void rejectsPlainTextAndBlankTranscripts() {
+        assertFailure(CompletableFuture.completedFuture("just a plain transcript"), SpeechFailure.INVALID_RESPONSE);
+        assertFailure(CompletableFuture.completedFuture("{\"transcript\":\" \"}"), SpeechFailure.NO_SPEECH);
     }
 
     @Test
-    public void mapError_insufficientCredits() {
-        assertEquals("Insufficient credits", recognizer.mapError(new RuntimeException("402 Insufficient credits")));
+    public void authenticationPromptsForReconnection() {
+        assertFailure(failed(new SpeechException(SpeechFailure.RECONNECT)), SpeechFailure.RECONNECT);
+        assertFailure(failed(new SpeechException(SpeechFailure.ACCESS)), SpeechFailure.ACCESS);
     }
 
     @Test
-    public void mapError_rateLimit() {
-        assertEquals("Rate limit exceeded", recognizer.mapError(new RuntimeException("429 Rate limit")));
+    public void insufficientCredits() {
+        assertFailure(failed(new SpeechException(SpeechFailure.CREDITS)), SpeechFailure.CREDITS);
     }
 
     @Test
-    public void mapError_timeout() {
-        assertEquals("Network timeout", recognizer.mapError(new RuntimeException("Connection timed out")));
+    public void rateLimitsRemainDistinct() {
+        assertFailure(failed(new SpeechException(SpeechFailure.LOCAL_LIMIT)), SpeechFailure.LOCAL_LIMIT);
+        assertFailure(failed(new SpeechException(SpeechFailure.VENDOR_LIMIT)), SpeechFailure.VENDOR_LIMIT);
     }
 
     @Test
-    public void mapError_cancelled() {
-        assertEquals("Request cancelled", recognizer.mapError(new RuntimeException("Cancelled")));
+    public void timeout() {
+        assertFailure(failed(new java.net.SocketTimeoutException()), SpeechFailure.TIMEOUT);
     }
 
     @Test
-    public void mapError_generic() {
-        String out = recognizer.mapError(new RuntimeException("boom"));
-        assertTrue(out.startsWith("Transcription error: "));
+    public void cancelledDependencyDoesNotSilenceLiveOwner() {
+        assertFailure(failed(new java.util.concurrent.CancellationException()), SpeechFailure.DISCONNECTED);
+    }
+
+    @Test
+    public void arbitraryErrorStringsCannotImpersonateStatusCodes() {
+        assertFailure(failed(new RuntimeException("401 Unauthorized")), SpeechFailure.NETWORK);
+    }
+
+    @Test
+    public void lostConnectionBetweenRecordingAndUploadDiscardsClip() {
+        SpeechResultListener listener = mock(SpeechResultListener.class);
+        recognizer.startListening(listener);
+        ArgumentCaptor<AudioRecorder.Callback> callback = ArgumentCaptor.forClass(AudioRecorder.Callback.class);
+        verify(mockAudioRecorder).setCallback(callback.capture());
+        File wav = AudioFixturesKt.inputClip(app);
+        connected = false;
+        callback.getValue().onRecordingComplete(wav);
+        verify(listener).onFailure(SpeechFailure.DISCONNECTED);
+        verifyNoInteractions(mockBackendClient);
+        assertFalse(wav.exists());
     }
 
     @Test
@@ -118,8 +158,7 @@ public class SaarasSpeechRecognizerTest {
 
     @Test
     public void recordingIsSubmittedInSelectedLanguageAndDeletedAfterUse() throws Exception {
-        File wav = File.createTempFile("recording", ".wav", app.getCacheDir());
-        java.nio.file.Files.write(wav.toPath(), new byte[] {1, 2});
+        File wav = AudioFixturesKt.inputClip(app);
         SpeechResultListener listener = mock(SpeechResultListener.class);
         recognizer.setLanguage("bn-IN");
         recognizer.startListening(listener);
@@ -135,8 +174,7 @@ public class SaarasSpeechRecognizerTest {
 
     @Test
     public void cancellationStopsUploadDeletesClipAndSuppressesLateCallbacks() throws Exception {
-        File wav = File.createTempFile("recording", ".wav", app.getCacheDir());
-        java.nio.file.Files.write(wav.toPath(), new byte[] {1, 2});
+        File wav = AudioFixturesKt.inputClip(app);
         CompletableFuture<String> request = new CompletableFuture<>();
         when(mockBackendClient.speechToTextMultipart(eq(wav), anyString(), anyString(), anyString())).thenReturn(request);
         SpeechResultListener listener = mock(SpeechResultListener.class);
@@ -148,7 +186,8 @@ public class SaarasSpeechRecognizerTest {
         shadowOf(Looper.getMainLooper()).idle();
         assertTrue(request.isCancelled());
         assertFalse(wav.exists());
-        verifyNoInteractions(listener);
+        verify(listener).onTranscribing();
+        verifyNoMoreInteractions(listener);
     }
 
     @Test

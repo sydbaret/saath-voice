@@ -2,25 +2,31 @@ package in.saath.voice.speech;
 
 import android.os.Handler;
 import android.os.Looper;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import in.saath.voice.backend.BackendClient;
 import in.saath.voice.config.SpeechConfiguration;
 import java.io.File;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 
 public class SaarasSpeechRecognizer implements SpeechRecognizer {
     private final BackendClient backendClient;
     private final AudioRecorder audioRecorder;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final BooleanSupplier sessionCurrent;
     private SpeechConfiguration config;
     private String language;
     private SpeechResultListener currentListener;
     private CompletableFuture<String> request;
+    private long generation;
 
-    public SaarasSpeechRecognizer(SpeechConfiguration config, BackendClient backendClient, AudioRecorder audioRecorder) {
+    public SaarasSpeechRecognizer(SpeechConfiguration config, BackendClient backendClient, AudioRecorder audioRecorder,
+                                  BooleanSupplier sessionCurrent) {
         this.backendClient = backendClient;
         this.audioRecorder = audioRecorder;
+        this.sessionCurrent = sessionCurrent;
         configure(config);
     }
 
@@ -30,27 +36,51 @@ public class SaarasSpeechRecognizer implements SpeechRecognizer {
     }
 
     @Override public String getProviderName() { return "saaras"; }
-    @Override public boolean isAvailable() { return true; }
+    @Override public boolean isAvailable() { return sessionCurrent.getAsBoolean(); }
     @Override public void setLanguage(String language) { this.language = language; }
 
     @Override
     public void startListening(SpeechResultListener listener) {
         stop();
+        if (!isAvailable()) {
+            listener.onFailure(SpeechFailure.DISCONNECTED);
+            return;
+        }
+        long turn = generation;
         currentListener = listener;
         audioRecorder.setCallback(new AudioRecorder.Callback() {
-            @Override public void onError(String error) {
-                if (currentListener != listener) return;
+            @Override public void onReadyForSpeech() {
+                if (turn == generation && currentListener != null) listener.onReadyForSpeech();
+            }
+
+            @Override public void onSpeechStarted() {
+                if (turn == generation && currentListener != null) listener.onSpeechStarted();
+            }
+
+            @Override public void onFailure(SpeechFailure failure) {
+                if (turn != generation || currentListener == null) return;
                 currentListener = null;
-                listener.onError(error);
+                listener.onFailure(failure);
             }
 
             @Override public void onRecordingComplete(File file) {
-                if (currentListener != listener || !file.exists() || file.length() == 0) {
-                    file.delete();
-                    onError("Invalid audio: file missing or empty");
+                if (turn != generation || currentListener == null || !isAvailable()) {
+                    SpeechAudio.discard(file);
+                    onFailure(SpeechFailure.DISCONNECTED);
                     return;
                 }
-                transcribe(file, listener);
+                if (!file.isFile() || file.length() <= 44) {
+                    SpeechAudio.discard(file);
+                    onFailure(SpeechFailure.INVALID_RESPONSE);
+                    return;
+                }
+                listener.onTranscribing();
+                if (turn != generation || !isAvailable()) {
+                    SpeechAudio.discard(file);
+                    onFailure(SpeechFailure.DISCONNECTED);
+                    return;
+                }
+                transcribe(file, listener, turn);
             }
         });
         audioRecorder.start();
@@ -58,6 +88,7 @@ public class SaarasSpeechRecognizer implements SpeechRecognizer {
 
     @Override
     public void stop() {
+        generation++;
         if (currentListener != null) {
             currentListener = null;
             audioRecorder.cancel();
@@ -68,56 +99,49 @@ public class SaarasSpeechRecognizer implements SpeechRecognizer {
         }
     }
 
-    private void transcribe(File file, SpeechResultListener listener) {
-        final String model = config.getSaarasModel();
-        final String code = language;
-        CompletableFuture<String> future = backendClient.speechToTextMultipart(file, code, model, config.getSaarasMode());
+    private void transcribe(File file, SpeechResultListener listener, long turn) {
+        CompletableFuture<String> future;
+        try {
+            future = backendClient.speechToTextMultipart(file, language, config.getSaarasModel(), config.getSaarasMode());
+        } catch (RuntimeException failure) {
+            SpeechAudio.discard(file);
+            currentListener = null;
+            listener.onFailure(SpeechFailure.from(failure));
+            return;
+        }
         request = future;
         future.whenComplete((response, error) -> {
-            file.delete();
+            SpeechAudio.discard(file);
             main.post(() -> {
-                if (request != future || currentListener != listener) return;
+                if (request != future || turn != generation || currentListener == null) return;
                 request = null;
                 currentListener = null;
                 if (error != null) {
-                    listener.onError(mapError(error));
-                    return;
+                    listener.onFailure(SpeechFailure.from(error));
+                } else if (!isAvailable()) {
+                    listener.onFailure(SpeechFailure.DISCONNECTED);
+                } else {
+                    String transcript;
+                    try {
+                        transcript = extractTranscript(response);
+                    } catch (RuntimeException malformed) {
+                        listener.onFailure(SpeechFailure.INVALID_RESPONSE);
+                        return;
+                    }
+                    if (transcript.isEmpty()) listener.onFailure(SpeechFailure.NO_SPEECH);
+                    else listener.onResult(transcript);
                 }
-                String transcript;
-                try {
-                    // Never treat an error payload or metadata as a spoken instruction.
-                    JsonObject json = JsonParser.parseString(response).getAsJsonObject();
-                    if (json.has("error") || !json.has("transcript")) throw new IllegalArgumentException();
-                    transcript = extractTranscript(response).trim();
-                } catch (RuntimeException malformed) {
-                    listener.onError("Malformed transcription response");
-                    return;
-                }
-                if (transcript.isEmpty()) listener.onError("Empty transcript");
-                else listener.onResult(transcript);
             });
         });
     }
 
     String extractTranscript(String response) {
-        if (response == null || response.trim().isEmpty()) throw new IllegalArgumentException("Empty response");
-        String value = response.trim();
-        if (!value.startsWith("{")) return value;
-        JsonObject json = JsonParser.parseString(value).getAsJsonObject();
-        return json.has("transcript") ? json.get("transcript").getAsString() : json.get("error").getAsString();
-    }
-
-    String mapError(Throwable ex) {
-        String msg = ex.getMessage() == null ? "" : ex.getMessage();
-        if (msg.contains("401") || msg.contains("Unauthorized") || msg.contains("api-subscription-key")) {
-            return "Authentication failed";
+        JsonObject payload = JsonParser.parseString(response).getAsJsonObject();
+        JsonElement transcript = payload.get("transcript");
+        if (payload.has("error") || transcript == null || !transcript.isJsonPrimitive()
+                || !transcript.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("Invalid transcription");
         }
-        if (msg.contains("402") || msg.contains("Insufficient") || msg.contains("credits")) {
-            return "Insufficient credits";
-        }
-        if (msg.contains("429") || msg.contains("Rate limit")) return "Rate limit exceeded";
-        if (msg.contains("Timeout") || msg.contains("timed out")) return "Network timeout";
-        if (msg.contains("Cancelled")) return "Request cancelled";
-        return "Transcription error: speech service unavailable";
+        return transcript.getAsString().trim();
     }
 }

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Device-specific bridge settings must not be carried to another installation. -->
+    <!-- Contacts, unreviewed migration records and pairing settings stay on this device. -->
     <exclude domain="sharedpref" path="speech_config.xml" />
+    <exclude domain="sharedpref" path="saath_backend_prefs.xml" />
+    <exclude domain="sharedpref" path="contact_prefs.xml" />
+    <exclude domain="database" path="." />
 </full-backup-content>

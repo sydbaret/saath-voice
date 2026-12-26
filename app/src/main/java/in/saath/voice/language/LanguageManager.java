@@ -1,9 +1,16 @@
 package in.saath.voice.language;
+
+import android.app.LocaleManager;
 import android.content.Context;
-import in.saath.voice.config.SpeechConfiguration;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.LocaleList;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.os.LocaleListCompat;
+import in.saath.voice.config.SpeechConfiguration;
+
 public class LanguageManager {
-    private static final String PREF = "lang_prefs";
+    private final Context app;
     private final SharedPreferences prefs;
     private final SpeechConfiguration config;
 
@@ -12,23 +19,51 @@ public class LanguageManager {
     }
 
     public LanguageManager(Context context, SpeechConfiguration config) {
+        app = context.getApplicationContext();
         this.config = config;
-        prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE);
-        if (config != null) config.setLanguageCode(getCurrentCode());
+        prefs = context.getSharedPreferences("lang_prefs", Context.MODE_PRIVATE);
     }
 
-    public boolean hasSelection() {
-        return prefs.contains("lang_code");
+    private static Language supported(String code) {
+        if ("bn".equals(code)) return Language.BENGALI;
+        if ("hi".equals(code)) return Language.HINDI;
+        return null;
     }
+
     public Language getCurrent() {
-        String code = prefs.getString("lang_code", "hi");
-        return "bn".equals(code) ? Language.BENGALI : Language.HINDI;
+        Language saved = supported(prefs.getString("lang_code", null));
+        if (saved != null) return saved;
+        String device = app.getResources().getConfiguration().getLocales().get(0).getLanguage();
+        return "bn".equals(device) ? Language.BENGALI : Language.HINDI;
     }
-    public String getCurrentCode() {
-        return prefs.getString("lang_code", "hi");
+
+    public String getCurrentCode() { return getCurrent().getCode(); }
+
+    /** A supported Android app locale wins on restore. Otherwise use the stored choice, then device. */
+    public void reconcile() {
+        Language selected = getCurrent();
+        if (Build.VERSION.SDK_INT >= 33) {
+            LocaleList platform = app.getSystemService(LocaleManager.class).getApplicationLocales();
+            Language restored = platform.isEmpty() ? null : supported(platform.get(0).getLanguage());
+            if (restored != null) selected = restored;
+        }
+        setLanguage(selected);
     }
-    public void setLanguage(Language lang) {
-        prefs.edit().putString("lang_code", lang.getCode()).apply();
-        if (config != null) config.setLanguageCode(lang.getCode());
+
+    public void setLanguage(Language language) {
+        String code = language.getCode();
+        if (!code.equals(prefs.getString("lang_code", null))) {
+            prefs.edit().putString("lang_code", code).apply();
+        }
+        if (config != null) config.setLanguageCode(code);
+        if (Build.VERSION.SDK_INT >= 33) {
+            LocaleManager platform = app.getSystemService(LocaleManager.class);
+            LocaleList active = platform.getApplicationLocales();
+            if (active.isEmpty() || !code.equals(active.get(0).getLanguage())) {
+                platform.setApplicationLocales(LocaleList.forLanguageTags(code + "-IN"));
+            }
+        } else {
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(code));
+        }
     }
 }
